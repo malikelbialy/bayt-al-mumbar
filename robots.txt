@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /admin/
+
+Sitemap: https://bayt-al-mumbar.vercel.app/sitemap.xml
