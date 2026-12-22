@@ -89,7 +89,6 @@
 .intro-fields{display:grid;grid-template-columns:1fr 1fr;gap:0 12px;}
 .intro input{min-height:46px;font-size:16px;}
 .intro input[type=tel]{text-align:end;}
-.hint{margin:7px 0 0;font-size:12.5px;color:var(--muted);}
 .intro-submit{
   width:100%;min-height:48px;margin-top:4px;border:0;border-radius:10px;background:var(--maroon);color:var(--cream);
   font:900 15.5px 'Tajawal',sans-serif;cursor:pointer;

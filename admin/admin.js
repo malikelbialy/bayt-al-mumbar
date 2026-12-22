@@ -22,6 +22,7 @@
     filter: 'all',
     expanded: new Set(),
     products: [],
+    photos: new Map(),    // رقم الطلب -> صور مكان التوصيل
     seen: { orders: null, chats: null },
     unread: 0,
     lastTouch: Date.now(),
@@ -29,6 +30,7 @@
     pulseTimer: null
   };
   let inbox;
+  let pickup;
 
   // ---------- أدوات ----------
   const safeStatus = (s) => (STATUS[s] ? s : 'pending');
@@ -63,6 +65,7 @@
     state.session += 1;
     clearTimeout(state.pulseTimer);
     Object.assign(state, { orders: [], newestOrder: null, unread: 0, seen: { orders: null, chats: null } });
+    state.photos.clear();
     inbox.reset();
     document.title = PAGE_TITLE;
   }
@@ -77,7 +80,7 @@
     $('login-screen').classList.add('hidden');
     $('dashboard').classList.remove('hidden');
     $('who').textContent = user?.email || '';
-    await Promise.all([loadProducts(), loadCoupons(), pulse()]);
+    await Promise.all([loadProducts(), loadCoupons(), pickup.load(), pulse()]);
   }
 
   // طلب صغير كل كام ثانية: لو في جديد في الطلبات أو المحادثات بنحمّله، غير كده ولا حاجة
@@ -210,6 +213,8 @@
       <tr class="expand-row" id="exp-${id}" style="display:${open ? 'table-row' : 'none'};">
         <td colspan="7">
           <b>الموقع:</b> ${where}<br>
+          ${o.address_details ? `<b>وصف المكان:</b> ${esc(o.address_details)}<br>` : ''}
+          ${o.order_type === 'delivery' ? `<div class="photos" data-photos="${id}">${photosHtml(o.id)}</div>` : ''}
           ${o.notes ? `<b>ملاحظات:</b> ${esc(o.notes)}<br>` : ''}
           ${o.coupon_code ? `<b>كوبون:</b> ${esc(o.coupon_code)} (خصم ${money(o.discount)} ريال)<br>` : ''}
           <b>الأصناف:</b>
@@ -222,6 +227,24 @@
         </td>
       </tr>`;
     }).join('');
+    state.expanded.forEach(loadPhotos);
+  }
+
+  // صور مكان التوصيل: بتتحمّل لما الأدمن يفتح التفاصيل بس
+  function photosHtml(id) {
+    const photos = state.photos.get(id);
+    if (!photos) return '<span class="loading">بنحمّل صور المكان…</span>';
+    if (photos.length === 0) return '<span class="loading">صور المكان اتمسحت (بتفضل 30 يوم بس).</span>';
+    return photos.map((src, i) => `<button type="button" data-action="photo" data-id="${esc(id)}" data-value="${i}" aria-label="كبّر الصورة ${i + 1}"><img src="${esc(src)}" alt="صورة مكان التوصيل ${i + 1}"></button>`).join('');
+  }
+  async function loadPhotos(id) {
+    const order = state.orders.find((o) => o.id === id);
+    if (order?.order_type !== 'delivery' || state.photos.has(id)) return;
+    const { data, error } = await sb.rpc('admin_order_photos', { p_order: id });
+    const box = document.querySelector(`[data-photos="${CSS.escape(id)}"]`);
+    if (error) { console.error(error); if (box) box.textContent = 'الصور ما اتحمّلتش. اقفل التفاصيل وافتحها تاني.'; return; }
+    state.photos.set(id, data.map((photo) => `data:image/jpeg;base64,${photo}`));
+    if (box) box.innerHTML = photosHtml(id);
   }
 
   function openOrder(id) {
@@ -364,6 +387,7 @@
     $('logout-btn').addEventListener('click', logout);
     $('coupon-form').addEventListener('submit', addCoupon);
     $('delete-filtered').addEventListener('click', deleteFiltered);
+    $('viewer').addEventListener('click', () => $('viewer').close());
     $('more-orders').addEventListener('click', () => { state.ordersLimit += ORDERS_PAGE; reloadOrders(); });
     ['pointerdown', 'keydown'].forEach((type) => document.addEventListener(type, () => { state.lastTouch = Date.now(); unlockAudio(); }, { passive: true }));
     ['pointermove', 'scroll'].forEach((type) => document.addEventListener(type, () => { state.lastTouch = Date.now(); }, { passive: true }));
@@ -404,9 +428,11 @@
           const row = $('exp-' + id);
           const opening = row.style.display === 'none';
           row.style.display = opening ? 'table-row' : 'none';
-          if (opening) state.expanded.add(id); else state.expanded.delete(id);
+          if (opening) { state.expanded.add(id); loadPhotos(id); } else state.expanded.delete(id);
           break;
         }
+        case 'photo': $('viewer-img').src = state.photos.get(id)[Number(value)]; $('viewer').showModal(); break;
+        case 'settings': showTab('settings'); break;
         case 'save-price': savePrice(id); break;
         case 'toggle-available': toggleAvailable(id, value === 'true'); break;
         case 'toggle-coupon': toggleCoupon(id, value === 'true'); break;
@@ -426,6 +452,7 @@
   }
 
   async function boot() {
+    pickup = window.createPickupSettings({ sb, onChange: (isSet) => $('pickup-missing').classList.toggle('hidden', isSet) });
     inbox = window.createInbox({ sb, notify, openOrder, statusLabel: (s) => STATUS[safeStatus(s)] });
     bind();
     const { data } = await sb.auth.getSession();

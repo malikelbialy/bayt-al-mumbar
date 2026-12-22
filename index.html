@@ -111,16 +111,30 @@
       <input type="tel" id="f-phone" inputmode="numeric" autocomplete="tel" placeholder="05xxxxxxxx" dir="ltr" style="text-align:right;" required>
       <div class="field-error" id="form-error" role="alert"></div>
 
-      <label>نوع الطلب</label>
+      <p class="field-label">نوع الطلب</p>
       <div class="order-type-row">
         <button type="button" class="ot-btn active" id="ot-delivery">🚚 توصيل</button>
         <button type="button" class="ot-btn" id="ot-pickup">🏠 استلام من البيت</button>
       </div>
       <div id="address-section">
-        <label>الموقع</label>
+        <p class="field-label">الموقع على الخريطة</p>
         <button type="button" class="locate-btn" id="locate-btn">📍 حدد موقعي تلقائيًا</button>
         <div id="location-status" aria-live="polite"></div>
+
+        <label for="f-details">وصف المكان</label>
+        <textarea id="f-details" maxlength="400" aria-describedby="details-error" placeholder="مثال: حي النرجس، فيلا 12، الباب البني، الدور الأول"></textarea>
+        <p class="field-error" id="details-error" role="alert"></p>
+
+        <p class="field-label" id="photos-label">صور المكان</p>
+        <div class="photos" id="photos" role="group" aria-labelledby="photos-label"></div>
+        <div class="photo-actions" id="photo-actions">
+          <label class="photo-btn photo-camera"><input type="file" class="sr-only" id="f-camera" accept="image/*" capture="environment"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#camera"/></svg>صوّر المكان</label>
+          <label class="photo-btn"><input type="file" class="sr-only" id="f-gallery" accept="image/*" multiple><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#image"/></svg>اختار صور</label>
+        </div>
+        <p class="hint">صورة واحدة على الأقل للباب أو مدخل العمارة، عشان المندوب يوصلك من أول مرة. بتوصل للمحل بس، وبتتمسح بعد 30 يوم.</p>
+        <p class="field-error" id="photos-error" role="alert"></p>
       </div>
+      <p class="hint" id="pickup-note" hidden>هتلاقي موقع الاستلام في «طلباتي» بعد ما نأكد الطلب.</p>
 
       <label for="f-notes">ملاحظات (اختياري)</label>
       <textarea id="f-notes" maxlength="500" placeholder="أي طلب خاص؟"></textarea>
@@ -137,6 +151,7 @@
         <div class="row-between" id="chk-discount-row" style="display:none;color:var(--olive);"><span>الخصم</span><span id="chk-discount">0 ريال</span></div>
         <div class="row-between total"><span>الإجمالي</span><span id="chk-total">0 ريال</span></div>
       </div>
+      <p class="field-error" id="submit-error" role="alert"></p>
       <button class="checkout-btn" id="submit-order" type="submit">تأكيد الطلب</button>
       <button class="checkout-btn" type="button" data-close style="background:var(--muted);margin-top:8px;">رجوع</button>
     </form>
@@ -149,6 +164,7 @@
 <script src="/js/config.js"></script>
 <script src="/js/util.js"></script>
 <script src="/js/common.js"></script>
+<script src="/js/address.js"></script>
 <script src="/js/store.js"></script>
 </body>
 </html>

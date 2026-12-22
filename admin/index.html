@@ -44,9 +44,11 @@
     <button class="tab" role="tab" data-tab="chats" type="button">المحادثات <span class="count hidden" id="chats-badge">0</span></button>
     <button class="tab" role="tab" data-tab="products" type="button">المنتجات والأسعار</button>
     <button class="tab" role="tab" data-tab="coupons" type="button">الكوبونات</button>
+    <button class="tab" role="tab" data-tab="settings" type="button">الإعدادات</button>
   </div>
 
   <section class="panel active" id="panel-orders">
+    <p class="setup-note hidden" id="pickup-missing">لسه ما حددتش موقع الاستلام، فعملاء الاستلام مش هيعرفوا يوصلوا. <button type="button" data-action="settings">حدده دلوقتي</button></p>
     <div class="stat-row" id="order-stats"></div>
     <div class="filter-row" id="order-filters">
       <button class="active" data-status="all" type="button">الكل</button>
@@ -115,7 +117,32 @@
       </table>
     </div>
   </section>
+
+  <section class="panel" id="panel-settings">
+    <form class="settings" id="pickup-form" novalidate>
+      <h2>موقع الاستلام</h2>
+      <p class="lead">بيظهر في «طلباتي» للعميل اللي عنده طلب استلام قبلته، وبيختفي أول ما الطلب يخلص. أي حد تاني فاتح الموقع مش بيشوفه.</p>
+
+      <button type="button" class="main-btn" id="pickup-here"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#pin"/></svg>استخدم مكاني دلوقتي</button>
+      <p class="pickup-status" id="pickup-status" role="status"></p>
+
+      <label for="pickup-point">أو الصق الإحداثيات</label>
+      <input type="text" id="pickup-point" dir="ltr" autocomplete="off" placeholder="24.713600, 46.675300" aria-describedby="pickup-hint">
+      <p class="hint" id="pickup-hint">من خرائط جوجل: اضغط ضغطة طويلة على المكان، وانسخ الرقمين اللي هيظهروا.</p>
+      <a id="pickup-map" target="_blank" rel="noopener noreferrer" hidden>شوف المكان على الخريطة</a>
+
+      <label for="pickup-details">وصف المكان</label>
+      <textarea id="pickup-details" rows="3" maxlength="300" placeholder="رقم المبنى، لون الباب، الدور، وعلامة قريبة"></textarea>
+
+      <label class="check"><input type="checkbox" id="pickup-early"><span>يظهر أول ما العميل يطلب، من غير ما أقبل الطلب
+        <small>سيبها مقفولة لو المكان بيتك، عشان محدش يعمل طلب وهمي ويعرف العنوان.</small></span></label>
+
+      <button type="submit" class="main-btn" id="pickup-save">احفظ موقع الاستلام</button>
+    </form>
+  </section>
 </div>
+
+<dialog class="viewer" id="viewer"><img alt="صورة مكان التوصيل" id="viewer-img"><button type="button" id="viewer-close">إغلاق</button></dialog>
 
 <div id="toast" role="status" aria-live="polite"></div>
 
@@ -123,6 +150,7 @@
 <script src="/js/config.js"></script>
 <script src="/js/util.js"></script>
 <script src="/admin/chats.js"></script>
+<script src="/admin/settings.js"></script>
 <script src="/admin/admin.js"></script>
 </body>
 </html>

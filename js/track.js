@@ -2,7 +2,7 @@
 (() => {
   'use strict';
 
-  const { $, esc, money, shortId, formatDateTime, orderIds, toast, setBadge, fetchOrders, watchChatBadge, cartSize } = window.BAM;
+  const { $, esc, money, icon, shortId, formatDateTime, orderIds, toast, setBadge, fetchOrders, watchChatBadge, cartSize } = window.BAM;
 
   const POLL_MS = 15000;
   const STEPS = ['وصلنا', 'بيتجهز', 'خلص'];
@@ -27,6 +27,21 @@
     }).join('')}</ol>`;
   }
 
+  // السيرفر بيبعت موقع الاستلام لصاحب طلب استلام شغال بس
+  function pickupHtml({ order_type: type, status, pickup }) {
+    if (type !== 'pickup' || (status !== 'pending' && status !== 'accepted')) return '';
+    if (!pickup) {
+      return `<p class="place-wait">${status === 'pending'
+        ? 'موقع الاستلام هيظهر هنا أول ما المحل يأكد الطلب.' : 'اسألنا في الشات عن موقع الاستلام.'}</p>`;
+    }
+    const point = `${Number(pickup.lat)},${Number(pickup.lng)}`;
+    return `<section class="place">
+      <h3>${icon('pin')}موقع الاستلام</h3>
+      ${pickup.details ? `<p>${esc(pickup.details)}</p>` : ''}
+      <a href="https://www.google.com/maps/dir/?api=1&amp;destination=${point}" target="_blank" rel="noopener noreferrer">افتح الاتجاهات في خرائط جوجل</a>
+    </section>`;
+  }
+
   function ticketHtml(o) {
     const items = o.items.map((i) => (
       `<tr><td>${esc(i.name)}</td><td>${esc(money(i.qty))} ${esc(i.unit)}</td><td>${esc(money(i.subtotal))} ريال</td></tr>`
@@ -41,6 +56,7 @@
       </div>
       <h2>${headline(o)}</h2>
       ${stepsHtml(o.status)}
+      ${pickupHtml(o)}
       <table class="lines"><tbody>${items}${discount}
         <tr class="sum"><td colspan="2">الإجمالي</td><td>${esc(money(o.total))} ريال</td></tr></tbody></table>
       <p class="ticket-help">${help} <a href="/chat#order=${esc(o.id)}">كلّمنا في الشات</a></p>

@@ -23,6 +23,16 @@
 .steps .done+.done::after{border-top:2px solid var(--olive);}
 .steps .now::before{box-shadow:0 0 0 4px rgba(74,93,58,.2);}
 
+.place{margin:18px 0 2px;padding:14px 16px 16px;border:1.5px solid var(--olive);border-radius:10px;}
+.place h3{display:flex;align-items:center;gap:7px;margin:0;font:900 16px 'Tajawal',sans-serif;color:var(--olive);}
+.place p{margin:6px 0 0;font-size:15px;line-height:1.7;white-space:pre-wrap;}
+.place a{
+  display:grid;place-items:center;min-height:46px;margin-top:12px;border-radius:10px;
+  background:var(--olive);color:#fff;font-weight:700;font-size:14.5px;
+}
+.place a:hover{background:#3a4a2d;}
+.place-wait{margin:16px 0 0;font-size:13.5px;color:var(--muted);}
+
 .lines{width:100%;margin-top:16px;border-collapse:collapse;font-size:14.5px;}
 .lines td{padding:7px 0;border-top:1px dashed var(--line);}
 .lines td:nth-child(2){color:var(--muted);font-size:13px;white-space:nowrap;padding-inline:10px;}

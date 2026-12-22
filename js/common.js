@@ -18,6 +18,7 @@ window.BAM = (() => {
     cart: 'bam_cart',           // [[رقم المنتج, الكمية]]
     customer: 'bam_customer',   // { name, phone }
     orders: 'bam_orders',       // أرقام طلبات الجهاز ده
+    address: 'bam_address',     // آخر مكان توصيل: { point, details, photos }
     chat: 'bam_chat',           // سر الشات بتاع الجهاز ده
     outbox: 'bam_chat_outbox'   // رسايل لسه ما وصلتش
   };
@@ -62,16 +63,16 @@ window.BAM = (() => {
     keepStorage();
   }
 
-  function timeoutSignal() {
-    if (AbortSignal.timeout) return AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  function timeoutSignal(ms) {
+    if (AbortSignal.timeout) return AbortSignal.timeout(ms);
     const controller = new AbortController();
-    setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    setTimeout(() => controller.abort(), ms);
     return controller.signal;
   }
 
   // transient = النت أو السيرفر واقع (نجرب تاني لوحدنا)، غير كده السيرفر رفض الطلب نفسه
-  async function rpc(name, args) {
-    const { data, error, status } = await sb.rpc(name, args).abortSignal(timeoutSignal());
+  async function rpc(name, args, timeout = REQUEST_TIMEOUT_MS) {
+    const { data, error, status } = await sb.rpc(name, args).abortSignal(timeoutSignal(timeout));
     if (!error) return { data };
     const rejected = status >= 400 && status < 500 && status !== 408 && status !== 429;
     return { error, transient: !rejected };
