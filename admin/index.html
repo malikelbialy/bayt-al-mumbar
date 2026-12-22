@@ -124,7 +124,7 @@
       <p class="lead">بيظهر في «طلباتي» للعميل اللي عنده طلب استلام قبلته، وبيختفي أول ما الطلب يخلص. أي حد تاني فاتح الموقع مش بيشوفه.</p>
 
       <button type="button" class="main-btn" id="pickup-here"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#pin"/></svg>استخدم مكاني دلوقتي</button>
-      <p class="pickup-status" id="pickup-status" role="status"></p>
+      <p class="status" id="pickup-status" role="status"></p>
 
       <label for="pickup-point">أو الصق الإحداثيات</label>
       <input type="text" id="pickup-point" dir="ltr" autocomplete="off" placeholder="24.713600, 46.675300" aria-describedby="pickup-hint">
@@ -138,6 +138,20 @@
         <small>سيبها مقفولة لو المكان بيتك، عشان محدش يعمل طلب وهمي ويعرف العنوان.</small></span></label>
 
       <button type="submit" class="main-btn" id="pickup-save">احفظ موقع الاستلام</button>
+    </form>
+
+    <form class="settings" id="sms-form" novalidate hidden>
+      <h2>كود SMS للجوال</h2>
+      <p class="lead">أول طلب من كل رقم بيستنى كود يوصل على جوال العميل. عندك 100 كود مجاني من Authentica، بحد أقصى 20 في اليوم. أول ما يخلصوا، الكود بيختفي من الموقع ومن هنا لوحده، ومش هتدفع حاجة.</p>
+      <p class="status" id="sms-status" role="status"></p>
+
+      <div id="sms-setup">
+        <label for="sms-key">مفتاح الـ API</label>
+        <input type="text" class="secret" id="sms-key" dir="ltr" autocomplete="off" spellcheck="false" aria-describedby="sms-hint">
+        <p class="hint" id="sms-hint">انسخه من <a href="https://portal.authentica.sa/applications/" target="_blank" rel="noopener noreferrer">صفحة التطبيقات في Authentica</a>. بيتخزن متشفّر، ومش بيظهر تاني لأي حد.</p>
+        <button type="submit" class="main-btn" id="sms-save">احفظ المفتاح وشغّل الكود</button>
+      </div>
+      <button type="button" class="btn ghost danger" id="sms-stop" hidden>وقّف الكود وامسح المفتاح</button>
     </form>
   </section>
 </div>

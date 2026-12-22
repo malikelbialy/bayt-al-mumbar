@@ -25,12 +25,14 @@
     photos: new Map(),    // رقم الطلب -> صور مكان التوصيل
     seen: { orders: null, chats: null },
     unread: 0,
+    smsFinished: false,   // الـ 100 كود خلصوا، فعلامات تأكيد الرقم بتختفي
     lastTouch: Date.now(),
     session: 0,
     pulseTimer: null
   };
   let inbox;
   let pickup;
+  let sms;
 
   // ---------- أدوات ----------
   const safeStatus = (s) => (STATUS[s] ? s : 'pending');
@@ -80,7 +82,7 @@
     $('login-screen').classList.add('hidden');
     $('dashboard').classList.remove('hidden');
     $('who').textContent = user?.email || '';
-    await Promise.all([loadProducts(), loadCoupons(), pickup.load(), pulse()]);
+    await Promise.all([loadProducts(), loadCoupons(), pickup.load(), sms.load(), pulse()]);
   }
 
   // طلب صغير كل كام ثانية: لو في جديد في الطلبات أو المحادثات بنحمّله، غير كده ولا حاجة
@@ -136,6 +138,7 @@
     state.newestOrder = data.length ? new Date(data[0].created_at).getTime() : (newest ?? 0);
     renderStats();
     renderOrders(fresh);
+    if (fresh.size > 0) sms.load();
     if (fresh.size > 0) notify(fresh.size === 1 ? '🔔 وصل طلب جديد' : `🔔 وصل ${fresh.size} طلبات جديدة`);
   }
   async function reloadOrders() {
@@ -172,6 +175,11 @@
     document.title = waiting > 0 ? `(${waiting}) ${PAGE_TITLE}` : PAGE_TITLE;
   }
 
+  function phoneMark(order) {
+    if (state.smsFinished || order.phone_verified === null) return '';
+    return order.phone_verified ? '<span class="phone-mark ok">رقم متأكد</span>' : '<span class="phone-mark">رقم مش متأكد</span>';
+  }
+
   function renderOrders(fresh = new Set()) {
     const body = $('orders-body');
     const list = state.filter === 'all' ? state.orders : state.orders.filter((o) => o.status === state.filter);
@@ -203,7 +211,7 @@
       return `
       <tr class="${fresh.has(o.id) ? 'new-order' : ''}">
         <td>${esc(o.customer_name)}</td>
-        <td dir="ltr" style="text-align:right;"><a href="tel:${esc(o.customer_phone)}">${esc(o.customer_phone)}</a></td>
+        <td dir="ltr" style="text-align:right;"><a href="tel:${esc(o.customer_phone)}">${esc(o.customer_phone)}</a>${phoneMark(o)}</td>
         <td>${o.order_type === 'pickup' ? '🏠 استلام من البيت' : '🚚 توصيل'}</td>
         <td>${money(o.total)} ريال</td>
         <td><span class="badge ${status}">${STATUS[status]}</span></td>
@@ -212,6 +220,7 @@
       </tr>
       <tr class="expand-row" id="exp-${id}" style="display:${open ? 'table-row' : 'none'};">
         <td colspan="7">
+          ${!state.smsFinished && o.phone_verified === false ? '<b>الرقم مش متأكد:</b> الطلب عدّى من غير كود، فاتصل بالعميل قبل ما تقبل.<br>' : ''}
           <b>الموقع:</b> ${where}<br>
           ${o.address_details ? `<b>وصف المكان:</b> ${esc(o.address_details)}<br>` : ''}
           ${o.order_type === 'delivery' ? `<div class="photos" data-photos="${id}">${photosHtml(o.id)}</div>` : ''}
@@ -380,6 +389,7 @@
     });
     document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === 'panel-' + tab));
     if (tab === 'chats') inbox.markRead();
+    if (tab === 'settings') sms.load();
   }
 
   function bind() {
@@ -453,6 +463,14 @@
 
   async function boot() {
     pickup = window.createPickupSettings({ sb, onChange: (isSet) => $('pickup-missing').classList.toggle('hidden', isSet) });
+    sms = window.createSmsSettings({
+      sb,
+      onFinished: (finished) => {
+        if (finished === state.smsFinished) return;
+        state.smsFinished = finished;
+        renderOrders();
+      }
+    });
     inbox = window.createInbox({ sb, notify, openOrder, statusLabel: (s) => STATUS[safeStatus(s)] });
     bind();
     const { data } = await sb.auth.getSession();

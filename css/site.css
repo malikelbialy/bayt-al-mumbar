@@ -178,6 +178,7 @@
   .checkout-btn.alt{background:none;border:1.5px solid var(--maroon);color:var(--maroon);}
   .checkout-btn.alt:hover:not(:disabled){background:rgba(107,30,35,.07);}
   .checkout-btn:disabled{background:var(--muted);}
+  .checkout-btn.alt:disabled{background:none;border-color:var(--line);color:var(--muted);}
 
   /* ---------- Modal (checkout) ---------- */
   .modal{
@@ -234,6 +235,14 @@
   .photo-btn:hover{background:rgba(107,30,35,.06);}
   .photo-btn:focus-within{outline:3px solid var(--gold);outline-offset:2px;}
   @media (hover:hover) and (pointer:fine){.photo-camera{display:none;}}
+
+  /* ---------- كود تأكيد الجوال ---------- */
+  .code-lead{margin:0;font-size:15px;line-height:1.8;}
+  .link-btn{padding:4px;border:0;background:none;color:var(--maroon);font-size:14px;font-weight:700;text-decoration:underline;text-underline-offset:3px;cursor:pointer;}
+  .modal-box .code-input{padding:12px;font-size:28px;font-weight:700;letter-spacing:.35em;text-align:center;}
+  #code-form .alt{margin-top:8px;}
+  #code-form .hint{margin-top:16px;}
+  #code-form .hint a{color:var(--maroon);font-weight:700;text-decoration:underline;text-underline-offset:3px;}
 
   .coupon-row{display:flex;gap:8px;}
   .coupon-row input{flex:1;}

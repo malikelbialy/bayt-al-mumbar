@@ -23,7 +23,8 @@ begin
     select schemaname, tablename, policyname from pg_policies
     where schemaname = 'public'
       and tablename in ('products','coupons','customers','orders','order_items','order_messages','categories',
-                        'chats','chat_messages','shop_presence','rate_hits','pickup_point','order_photos')
+                        'chats','chat_messages','shop_presence','rate_hits','pickup_point','order_photos',
+                        'sms_quota','phone_codes')
   loop
     execute format('drop policy %I on %I.%I', r.policyname, r.schemaname, r.tablename);
   end loop;
@@ -290,7 +291,279 @@ begin
                      from public.order_photos where order_id = p_order), '{}');
 end $$;
 
--- 9) إنشاء الطلب: كل الحسابات على السيرفر (الأسعار من الجدول مش من المتصفح)
+-- 9) كود SMS لأول طلب من كل رقم: 100 كود مجاني من Authentica، وأول ما يخلصوا التأكيد بيتشال لوحده
+create extension if not exists pg_net with schema extensions;
+
+-- true الرقم متأكد، false التأكيد شغال بس الطلب عدّى من غيره، فاضي = التأكيد مش شغال
+alter table public.orders add column if not exists phone_verified boolean;
+
+create table if not exists public.sms_quota (
+  id              boolean primary key default true check (id),
+  codes_left      int     not null default 100 check (codes_left >= 0),
+  key_ok          boolean not null default false,
+  key_error       text,
+  balance_request bigint                          -- سؤال الرصيد اللي مستنيين رده من pg_net
+);
+insert into public.sms_quota default values on conflict do nothing;
+
+create table if not exists public.phone_codes (
+  id          bigint generated always as identity primary key,
+  token_hash  text        not null,               -- بصمة سر الجهاز، زي الشات
+  phone       text        not null,
+  code_hash   text        not null,
+  tries       int         not null default 0,
+  request_id  bigint      not null,
+  created_at  timestamptz not null default now(),
+  verified_at timestamptz
+);
+create index if not exists phone_codes_device_idx on public.phone_codes (token_hash, phone);
+
+alter table public.sms_quota   enable row level security;
+alter table public.phone_codes enable row level security;
+revoke all on public.sms_quota, public.phone_codes from anon, authenticated;
+
+-- كيبورد عربي أو أوردو: ٠٥٠ و۰۵۰ بيبقوا 050
+create or replace function public.latin_digits(p_text text)
+returns text
+language sql immutable
+set search_path = public
+as $$
+  select translate(coalesce(p_text, ''), '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789');
+$$;
+
+create or replace function public.saudi_mobile(p_phone text)
+returns text
+language plpgsql immutable
+set search_path = public
+as $$
+declare
+  v_digits text := regexp_replace(public.latin_digits(p_phone), '[^0-9]', '', 'g');
+begin
+  if v_digits !~ '^(00966|966|0)?5[0-9]{8}$' then
+    raise exception 'invalid_phone';
+  end if;
+  return '0' || right(v_digits, 9);
+end $$;
+
+-- المكان الوحيد اللي بيكلّم Authentica: العنوان ثابت، والمفتاح بيتقري من Vault ساعتها بس.
+-- من غير p_body بيسأل عن الرصيد. الرد بيوصل بعدين في net._http_response
+create or replace function public.authentica(p_body jsonb default null)
+returns bigint
+language plpgsql security definer
+set search_path = public
+as $$
+declare
+  v_headers jsonb := jsonb_build_object('Content-Type', 'application/json', 'Accept', 'application/json',
+    'X-Authorization', (select decrypted_secret from vault.decrypted_secrets where name = 'authentica_key'));
+begin
+  if p_body is null then
+    return net.http_get('https://api.authentica.sa/api/v2/balance',
+      headers := v_headers, timeout_milliseconds := 10000);
+  end if;
+  return net.http_post('https://api.authentica.sa/api/v2/send-otp',
+    body := p_body, headers := v_headers, timeout_milliseconds := 10000);
+end $$;
+
+create or replace function public.sms_on()
+returns boolean
+language sql stable security definer
+set search_path = public
+as $$
+  select exists (select 1 from public.sms_quota where key_ok and codes_left > 0);
+$$;
+
+-- بيقفل صف الرصيد (الإرسال واحد واحد) ويقرا آخر رد عن الرصيد الحقيقي، ولو خلص بيمسح المفتاح
+create or replace function public.sms_refresh()
+returns void
+language plpgsql security definer
+set search_path = public
+as $$
+declare
+  v_quota   public.sms_quota%rowtype;
+  v_status  int;
+  v_balance int;
+begin
+  select * into v_quota from public.sms_quota for update;
+  if v_quota.balance_request is not null then
+    select coalesce(status_code, 0), substring(content from '"balance"\s*:\s*"?(-?[0-9]{1,9})')::int
+      into v_status, v_balance
+      from net._http_response where id = v_quota.balance_request;
+    if found then
+      update public.sms_quota set
+        balance_request = null,
+        key_ok    = case when v_status = 200 then coalesce(v_balance, 1) > 0
+                         when v_status in (401, 403) then false
+                         else key_ok end,
+        key_error = case when v_status in (401, 403) then 'bad_key'
+                         when v_status <> 200 and not key_ok then 'unreachable'
+                         when v_balance <= 0 then 'no_credit' end,
+        -- الرصيد صفر من أول مرة = الحساب لسه ما اتفعّلش. صفر بعد ما اشتغلنا = المجاني خلص
+        codes_left = case when v_status = 200 and v_balance > 0 then least(codes_left, v_balance)
+                          when v_status = 200 and v_balance <= 0 and key_ok then 0
+                          else codes_left end
+      returning * into v_quota;
+    end if;
+  end if;
+  if v_quota.codes_left = 0 then
+    delete from vault.secrets where name = 'authentica_key';
+  end if;
+end $$;
+
+create or replace function public.phone_is_verified(p_phone text, p_token text)
+returns boolean
+language sql stable security definer
+set search_path = public
+as $$
+  select p_token ~ '^[0-9a-f]{64}$' and exists (
+    select 1 from public.phone_codes
+     where token_hash = encode(sha256(convert_to(p_token, 'UTF8')), 'hex')
+       and phone = public.saudi_mobile(p_phone) and verified_at is not null);
+$$;
+
+-- لازم كود قبل الطلب ده؟ القرار هنا بس، مش في المتصفح. الطلب بيعدّي من غير كود لو:
+-- الرقم متأكد، أو المجاني خلص، أو اتبعت 20 كود في اليوم (عشان محدش يخلّص الـ 100 مرة واحدة)،
+-- أو Authentica نفسها فشلت مع العميل ده
+create or replace function public.phone_code_needed(p_phone text, p_token text)
+returns boolean
+language plpgsql stable security definer
+set search_path = public
+as $$
+declare
+  v_phone text := public.saudi_mobile(p_phone);
+begin
+  if not public.sms_on() or public.phone_is_verified(v_phone, p_token) then
+    return false;
+  end if;
+  if (select count(*) from public.phone_codes where created_at > now() - interval '1 day') >= 20 then
+    return false;
+  end if;
+  return not exists (
+    select 1
+      from public.phone_codes c
+      join net._http_response r on r.id = c.request_id
+     where c.token_hash = encode(sha256(convert_to(coalesce(p_token, ''), 'UTF8')), 'hex')
+       and c.phone = v_phone
+       and c.created_at > now() - interval '30 minutes'
+       and not coalesce(r.status_code between 200 and 299 and r.content ~ '"success"\s*:\s*true', false));
+end $$;
+
+-- wait = كام ثانية قبل ما ينفع كود جديد. لو في كود شغال مش بنبعت غيره إلا لو العميل طلب (p_again)
+create or replace function public.phone_code_send(p_phone text, p_token text, p_again boolean default false)
+returns jsonb
+language plpgsql security definer
+set search_path = public
+as $$
+declare
+  v_phone text := public.saudi_mobile(p_phone);
+  v_hash  text := public.chat_token_hash(p_token);
+  v_code  text := lpad((('x' || left(replace(gen_random_uuid()::text, '-', ''), 8))::bit(32)::bigint % 1000000)::text, 6, '0');
+  v_last  public.phone_codes%rowtype;
+  v_wait  int;
+begin
+  perform public.sms_refresh();
+  if not public.phone_code_needed(v_phone, p_token) then
+    return jsonb_build_object('needed', false);
+  end if;
+
+  select * into v_last from public.phone_codes
+   where token_hash = v_hash and phone = v_phone order by id desc limit 1;
+  v_wait := greatest(0, ceil(extract(epoch from v_last.created_at + interval '1 minute' - now())));
+  if v_wait > 0 or (not p_again and v_last.tries < 5 and v_last.created_at > now() - interval '10 minutes') then
+    return jsonb_build_object('needed', true, 'wait', v_wait);
+  end if;
+
+  if (select count(*) from public.phone_codes
+       where phone = v_phone and created_at > now() - interval '1 day') >= 3 then
+    raise exception 'too_many_codes';
+  end if;
+  perform public.rate_limit('sms', 6, interval '1 hour');
+
+  insert into public.phone_codes (token_hash, phone, code_hash, request_id)
+  values (v_hash, v_phone, encode(sha256(convert_to(v_code || v_hash, 'UTF8')), 'hex'),
+    public.authentica(jsonb_build_object('method', 'sms', 'phone', '+966' || right(v_phone, 9), 'otp', v_code)));
+  update public.sms_quota set codes_left = codes_left - 1, balance_request = public.authentica();
+  perform public.sms_refresh();                   -- لو ده كان آخر كود، المفتاح بيتمسح دلوقتي
+  return jsonb_build_object('needed', true, 'wait', 60);
+end $$;
+
+create or replace function public.phone_code_check(p_phone text, p_token text, p_code text)
+returns jsonb
+language plpgsql security definer
+set search_path = public
+as $$
+declare
+  v_phone text := public.saudi_mobile(p_phone);
+  v_hash  text := public.chat_token_hash(p_token);
+  v_code  text := regexp_replace(public.latin_digits(p_code), '[^0-9]', '', 'g');
+  v_last  public.phone_codes%rowtype;
+begin
+  if public.phone_is_verified(v_phone, p_token) then
+    return jsonb_build_object('verified', true);
+  end if;
+  select * into v_last from public.phone_codes
+   where token_hash = v_hash and phone = v_phone
+   order by id desc limit 1 for update;
+  if v_last.id is null or v_last.created_at < now() - interval '10 minutes' then
+    return jsonb_build_object('verified', false, 'expired', true);
+  end if;
+  if v_last.tries >= 5 then
+    return jsonb_build_object('verified', false, 'left', 0);
+  end if;
+
+  -- الرسالة الأولى ممكن توصل بعد ما العميل طلب كود تاني، فأي كود لسه شغال بيتقبل
+  update public.phone_codes set verified_at = now()
+   where token_hash = v_hash and phone = v_phone and created_at > now() - interval '10 minutes'
+     and code_hash = encode(sha256(convert_to(v_code || v_hash, 'UTF8')), 'hex');
+  if found then
+    return jsonb_build_object('verified', true);
+  end if;
+  update public.phone_codes set tries = tries + 1 where id = v_last.id;
+  return jsonb_build_object('verified', false, 'left', 4 - v_last.tries);
+end $$;
+
+-- الأدمن بيلصق مفتاح Authentica من اللوحة: بيتخزن متشفّر في Vault، ومفيش دالة بترجّعه. فاضي = امسحه
+create or replace function public.admin_set_sms_key(p_key text)
+returns void
+language plpgsql security definer
+set search_path = public
+as $$
+declare
+  v_key text := btrim(coalesce(p_key, ''), E' "''\n\r\t');
+begin
+  if not public.is_admin() then
+    raise exception 'not_admin' using errcode = '42501';
+  end if;
+  if v_key <> '' and (v_key !~ '^[!-~]+$' or length(v_key) not between 10 and 500) then
+    raise exception 'invalid_key';
+  end if;
+  delete from vault.secrets where name = 'authentica_key';
+  if v_key = '' then
+    update public.sms_quota set key_ok = false, key_error = null, balance_request = null;
+  else
+    perform vault.create_secret(v_key, 'authentica_key');
+    update public.sms_quota set key_ok = false, key_error = null, balance_request = public.authentica();
+  end if;
+end $$;
+
+create or replace function public.admin_sms_status()
+returns jsonb
+language plpgsql security definer
+set search_path = public
+as $$
+begin
+  if not public.is_admin() then
+    raise exception 'not_admin' using errcode = '42501';
+  end if;
+  perform public.sms_refresh();
+  return (select jsonb_build_object('left', codes_left, 'state',
+    case when codes_left = 0 then 'finished'
+         when key_ok then 'active'
+         when balance_request is not null then 'checking'
+         else coalesce(key_error, 'no_key') end)
+    from public.sms_quota);
+end $$;
+
+-- 10) إنشاء الطلب: كل الحسابات على السيرفر (الأسعار من الجدول مش من المتصفح)
 drop function if exists public.create_order(text, text, text, text, text, text, jsonb);
 drop function if exists public.create_order(text, text, text, text, text, text, jsonb, text);
 create or replace function public.create_order(
@@ -311,7 +584,6 @@ set search_path = public
 as $$
 declare
   v_name     text := btrim(coalesce(p_name, ''));
-  v_digits   text := regexp_replace(coalesce(p_phone, ''), '\D', '', 'g');
   v_phone    text;
   v_notes    text := left(btrim(coalesce(p_notes, '')), 500);
   v_address  text;
@@ -340,10 +612,7 @@ begin
     raise exception 'invalid_name';
   end if;
 
-  if v_digits !~ '^(00966|966|0)?5[0-9]{8}$' then
-    raise exception 'invalid_phone';
-  end if;
-  v_phone := '0' || right(v_digits, 9);
+  v_phone := public.saudi_mobile(p_phone);
 
   if p_type not in ('delivery', 'pickup') then
     raise exception 'invalid_type';
@@ -383,6 +652,9 @@ begin
   end if;
   -- وحد لكل شبكة (رقم أكبر، عشان شبكات الجوال بيشترك فيها ناس كتير)
   perform public.rate_limit('order', 20, interval '1 hour');
+  if public.phone_code_needed(v_phone, p_chat) then
+    raise exception 'phone_not_verified';
+  end if;
 
   -- حساب الأصناف بأسعار الجدول
   for v_item in select * from jsonb_array_elements(p_items) loop
@@ -434,11 +706,13 @@ begin
 
   insert into public.orders
     (customer_name, customer_phone, customer_address, order_type, notes,
-     coupon_code, discount, subtotal, total, status, chat_id, address_details, client_id)
+     coupon_code, discount, subtotal, total, status, chat_id, address_details, client_id,
+     phone_verified)
   values
     (v_name, v_phone, v_address, p_type, nullif(v_notes, ''),
      case when v_cp.id is not null then v_cp.code else null end,
-     v_discount, v_subtotal, v_subtotal - v_discount, 'pending', v_chat, v_details, p_client_id)
+     v_discount, v_subtotal, v_subtotal - v_discount, 'pending', v_chat, v_details, p_client_id,
+     case when public.phone_is_verified(v_phone, p_chat) then true when public.sms_on() then false end)
   returning id into v_order;
 
   for v_item in select * from jsonb_array_elements(p_items) loop
@@ -471,7 +745,7 @@ begin
   return v_order::text;
 end $$;
 
--- 10) متابعة العميل لطلباته (رقم الطلب نفسه هو السر — UUID مش بيتخمّن)
+-- 11) متابعة العميل لطلباته (رقم الطلب نفسه هو السر — UUID مش بيتخمّن)
 drop function if exists public.get_my_orders(text[]);
 create function public.get_my_orders(p_ids text[])
 returns table (id text, status text, total numeric, discount numeric, order_type text,
@@ -497,7 +771,7 @@ as $$
   order by o.created_at desc;
 $$;
 
--- 11) الشات من ناحية العميل. السر (64 حرف عشوائي) محفوظ على جهازه، وهو اللي بيفتح محادثته بس
+-- 12) الشات من ناحية العميل. السر (64 حرف عشوائي) محفوظ على جهازه، وهو اللي بيفتح محادثته بس
 create or replace function public.chat_send(
   p_token     text,
   p_body      text,
@@ -513,7 +787,6 @@ declare
   v_hash   text := public.chat_token_hash(p_token);
   v_body   text := btrim(coalesce(p_body, ''), E' \n\r\t');
   v_name   text := btrim(coalesce(p_name, ''));
-  v_digits text := regexp_replace(coalesce(p_phone, ''), '\D', '', 'g');
   v_phone  text;
   v_order  uuid;
   v_chat   public.chats%rowtype;
@@ -521,9 +794,8 @@ declare
 begin
   if p_client_id is null or v_body = '' then raise exception 'empty_message'; end if;
   if char_length(v_body) > 1000 then raise exception 'message_too_long'; end if;
-  if v_digits <> '' then
-    if v_digits !~ '^(00966|966|0)?5[0-9]{8}$' then raise exception 'invalid_phone'; end if;
-    v_phone := '0' || right(v_digits, 9);
+  if btrim(coalesce(p_phone, '')) <> '' then
+    v_phone := public.saudi_mobile(p_phone);
   end if;
 
   select * into v_chat from public.chats where token_hash = v_hash for update;
@@ -617,7 +889,7 @@ as $$
                     where token_hash = public.chat_token_hash(p_token) and not blocked), 0);
 $$;
 
--- 12) نبض اللوحة: طلب صغير واحد كل كام ثانية يقول "في جديد ولا لأ" بدل تحميل كل الجداول
+-- 13) نبض اللوحة: طلب صغير واحد كل كام ثانية يقول "في جديد ولا لأ" بدل تحميل كل الجداول
 create or replace function public.admin_pulse(p_active boolean default false)
 returns jsonb
 language plpgsql security definer
@@ -663,29 +935,35 @@ begin
    where id = p_chat;
 end $$;
 
--- 13) صلاحيات الدوال: المسموح للزوار بس هو اللي مكتوب هنا
+-- 14) صلاحيات الدوال: المسموح للزوار بس هو اللي مكتوب هنا
 revoke all on function
   public.client_network(), public.rate_limit(text, int, interval),
   public.chat_token_hash(text), public.chat_on_message(),
   public.check_coupon(text), public.create_order(text, text, text, text, text, text, jsonb, text, text, text[], uuid),
   public.get_my_orders(text[]), public.chat_send(text, text, uuid, text, text, uuid),
   public.chat_sync(text, bigint, boolean), public.chat_unread(text), public.admin_pulse(boolean),
-  public.admin_read_chat(uuid, bigint), public.admin_order_photos(uuid)
+  public.admin_read_chat(uuid, bigint), public.admin_order_photos(uuid),
+  public.latin_digits(text), public.saudi_mobile(text), public.authentica(jsonb), public.sms_on(), public.sms_refresh(),
+  public.phone_is_verified(text, text), public.phone_code_needed(text, text),
+  public.phone_code_send(text, text, boolean), public.phone_code_check(text, text, text),
+  public.admin_set_sms_key(text), public.admin_sms_status()
   from public, anon, authenticated;
 grant execute on function
   public.check_coupon(text), public.create_order(text, text, text, text, text, text, jsonb, text, text, text[], uuid),
   public.get_my_orders(text[]), public.chat_send(text, text, uuid, text, text, uuid),
-  public.chat_sync(text, bigint, boolean), public.chat_unread(text)
+  public.chat_sync(text, bigint, boolean), public.chat_unread(text),
+  public.phone_code_needed(text, text), public.phone_code_send(text, text, boolean), public.phone_code_check(text, text, text)
   to anon, authenticated;
 grant execute on function
-  public.admin_pulse(boolean), public.admin_read_chat(uuid, bigint), public.admin_order_photos(uuid)
+  public.admin_pulse(boolean), public.admin_read_chat(uuid, bigint), public.admin_order_photos(uuid),
+  public.admin_set_sms_key(text), public.admin_sms_status()
   to authenticated;
 
--- 14) الشات القديم كان مربوط بكل طلب لوحده — اتلغى
+-- 15) الشات القديم كان مربوط بكل طلب لوحده — اتلغى
 drop function if exists public.get_order_messages(text);
 drop function if exists public.send_customer_message(text, text);
 
--- 15) خلّي حسابك أدمن (بعد ما تعمل المستخدم من Authentication → Users → Add user)
+-- 16) خلّي حسابك أدمن (بعد ما تعمل المستخدم من Authentication → Users → Add user)
 --    غيّر الإيميل لو لزم، وشغّل السطر ده:
 update auth.users
    set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"role":"admin"}'::jsonb

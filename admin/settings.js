@@ -1,19 +1,18 @@
-// تبويب الإعدادات: موقع الاستلام اللي بيظهر لأصحاب طلبات الاستلام
+// تبويب الإعدادات، 1) موقع الاستلام اللي بيظهر لأصحاب طلبات الاستلام
 window.createPickupSettings = (deps) => {
   'use strict';
 
   const { sb, onChange } = deps;
-  const { $, toast } = window.BAM_UTIL;
+  const { $, latinDigits, toast } = window.BAM_UTIL;
 
   const GOOD_ACCURACY_M = 15;
   const WEAK_ACCURACY_M = 60;
   const SAMPLE_MS = 12000;
   const RIYADH = { minLat: 24.35, maxLat: 25.10, minLng: 46.35, maxLng: 47.15 };
-  const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
 
   // بيقبل "24.71, 46.67" أو لينك كامل من خرائط جوجل
   function parsePoint(text) {
-    const latin = text.replace(/[٠-٩]/g, (d) => ARABIC_DIGITS.indexOf(d)).replace(/٫/g, '.').replace(/،/g, ',');
+    const latin = latinDigits(text).replace(/٫/g, '.').replace(/،/g, ',');
     const match = latin.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/)
       || latin.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/)
       || latin.match(/(-?\d{1,2}\.\d{3,})\s*(?:,|%2C)\s*(-?\d{1,3}\.\d{3,})/i);
@@ -40,7 +39,7 @@ window.createPickupSettings = (deps) => {
 
   function setStatus(text, kind = '') {
     $('pickup-status').textContent = text;
-    $('pickup-status').className = `pickup-status ${kind}`;
+    $('pickup-status').className = `status ${kind}`;
   }
 
   function showPoint(point) {
@@ -108,6 +107,91 @@ window.createPickupSettings = (deps) => {
   $('pickup-here').addEventListener('click', useCurrentPlace);
   $('pickup-point').addEventListener('input', () => { showPoint(parsePoint($('pickup-point').value)); setStatus('لسه ما اتحفظش.'); });
   $('pickup-form').addEventListener('submit', save);
+
+  return { load };
+};
+
+// 2) كود الـ SMS: لصق المفتاح، والعدّاد، والإيقاف. الكارت كله بيختفي بعد ما المجاني يخلص
+window.createSmsSettings = (deps) => {
+  'use strict';
+
+  const { sb, onFinished } = deps;
+  const { $, toast } = window.BAM_UTIL;
+
+  const ANSWER_CHECK_MS = 1500;
+  const ANSWER_CHECKS = 9;
+  const NO_ANSWER = 'Authentica ما ردتش. الصق المفتاح تاني بعد شوية.';
+  const MESSAGES = {
+    no_key: 'مش شغال، والطلبات ماشية من غير كود.',
+    checking: 'بنجرّب المفتاح مع Authentica…',
+    bad_key: 'Authentica رفضت المفتاح. انسخه كامل من صفحة التطبيقات والصقه تاني.',
+    no_credit: 'المفتاح سليم، بس رصيد حسابك صفر. اتأكد إن الـ 100 المجانية ظهرت في Authentica، وبعدها الصق المفتاح تاني.',
+    unreachable: NO_ANSWER
+  };
+
+  const codes = (n) => (n === 1 ? 'كود واحد' : n === 2 ? 'كودين' : n <= 10 ? `${n} أكواد` : `${n} كود`);
+
+  function setStatus(text, kind = '') {
+    $('sms-status').textContent = text;
+    $('sms-status').className = `status ${kind}`;
+  }
+
+  function render({ state, left }) {
+    const active = state === 'active';
+    $('sms-form').hidden = state === 'finished';
+    $('sms-setup').hidden = active;
+    $('sms-stop').hidden = !active;
+    if (active) setStatus(`شغال. فاضل ${codes(left)} مجاني.`, 'ok');
+    else setStatus(MESSAGES[state] ?? '', state === 'no_key' || state === 'checking' ? '' : 'err');
+    onFinished(state === 'finished');
+  }
+
+  async function load() {
+    const { data, error } = await sb.rpc('admin_sms_status');
+    if (error) { console.error(error); return null; }
+    render(data);
+    return data.state;
+  }
+
+  // المفتاح بيتجرّب في السيرفر، والرد بييجي بعد ثانية أو اتنين
+  async function waitForAnswer() {
+    for (let i = 0; i < ANSWER_CHECKS; i += 1) {
+      await new Promise((done) => { setTimeout(done, ANSWER_CHECK_MS); });
+      const state = await load();
+      if (state && state !== 'checking') return;
+    }
+    setStatus(NO_ANSWER, 'err');
+  }
+
+  async function save(event) {
+    event.preventDefault();
+    const input = $('sms-key');
+    const key = input.value.trim();
+    if (!key) { setStatus('الصق المفتاح الأول.', 'err'); input.focus(); return; }
+    $('sms-save').disabled = true;
+    setStatus(MESSAGES.checking);
+    const { error } = await sb.rpc('admin_set_sms_key', { p_key: key });
+    if (error) {
+      const malformed = error.message.includes('invalid_key');
+      setStatus(malformed ? 'ده مش شكل مفتاح. انسخه كامل من غير أي كلام جنبه.' : 'المفتاح ما اتحفظش، جرب تاني.', 'err');
+      if (!malformed) console.error(error);
+    } else {
+      input.value = '';
+      await waitForAnswer();
+    }
+    $('sms-save').disabled = false;
+  }
+
+  async function stop() {
+    if (!confirm('هيتمسح المفتاح ويقف كود التأكيد، والطلبات هتكمّل من غيره. متأكد؟')) return;
+    const { error } = await sb.rpc('admin_set_sms_key', { p_key: '' });
+    if (error) { console.error(error); toast('ما اتمسحش، جرب تاني', true); return; }
+    toast('الكود وقف والمفتاح اتمسح');
+    load();
+  }
+
+  $('sms-form').addEventListener('submit', save);
+  $('sms-stop').addEventListener('click', stop);
 
   return { load };
 };

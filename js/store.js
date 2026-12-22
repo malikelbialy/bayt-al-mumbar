@@ -6,6 +6,7 @@
     orderIds, chatToken, newChatToken, saveChatToken, toast, setBadge, fetchOrders, watchChatBadge
   } = window.BAM;
   const address = window.BAM_ADDRESS;
+  const phoneCode = window.BAM_PHONE_CODE;
 
   const MAX_QTY = 50;
   const MAX_SAVED_ORDERS = 30;
@@ -25,6 +26,7 @@
     invalid_coupon: 'الكوبون غير صالح',
     coupon_exhausted: 'الكوبون ده خلص',
     too_many_orders: 'عملت طلبات كتير في وقت قصير. كلمنا في الشات لو محتاج مساعدة',
+    phone_not_verified: 'رقمك لسه محتاج كود. اضغط "تأكيد الطلب" تاني',
     rate_limited: 'في محاولات كتير من شبكتك دلوقتي. استنى شوية، أو كلمنا على الرقم'
   };
 
@@ -243,6 +245,7 @@
   // ---------- النوافذ ----------
   function openDrawer() { $('overlay').classList.add('open'); $('drawer').classList.add('open'); }
   function closeAll() {
+    phoneCode.close();
     $('overlay').classList.remove('open');
     $('drawer').classList.remove('open');
     $('checkout-modal').classList.remove('open');
@@ -303,6 +306,12 @@
     if (inputId) $(inputId).focus();
   }
 
+  function setSubmitting(busy) {
+    state.submitting = busy;
+    $('submit-order').disabled = busy;
+    $('submit-order').textContent = busy ? 'جاري إرسال الطلب...' : 'تأكيد الطلب';
+  }
+
   // نفس الطلب بالظبط بياخد نفس الرقم، فلو النت قطع والعميل ضغط تاني ما يتكررش
   function attemptId(request) {
     const print = JSON.stringify(request);
@@ -326,12 +335,20 @@
     const place = pickup ? null : address.check();
     if (!pickup && !place) return;
 
-    const btn = $('submit-order');
-    state.submitting = true;
-    btn.disabled = true;
-    btn.textContent = 'جاري إرسال الطلب...';
-
+    setSubmitting(true);
     state.token = chatToken() || state.token || newChatToken();
+    const verdict = await phoneCode.ensure(phone, state.token, () => {
+      // العميل هيسيب الصفحة يقرا الرسالة، والمتصفح ممكن يعيد تحميلها، فبنحفظ اللي كتبه
+      store.write(KEYS.customer, { name, phone });
+      saveChatToken(state.token);
+      if (!pickup) address.remember();
+    });
+    if (verdict !== 'ok') {
+      setSubmitting(false);
+      $('submit-error').textContent = verdict.message || '';
+      return;
+    }
+
     const request = {
       p_name: name,
       p_phone: phone,
@@ -348,11 +365,10 @@
       'create_order', { ...request, p_client_id: attemptId(request) }, ORDER_TIMEOUT_MS
     );
 
-    state.submitting = false;
-    btn.disabled = false;
-    btn.textContent = 'تأكيد الطلب';
+    setSubmitting(false);
 
     if (error) {
+      phoneCode.close();
       $('submit-error').textContent = transient
         ? 'النت قطع قبل ما نتأكد إن طلبك وصل. اضغط "تأكيد الطلب" تاني، ومش هيتكرر.' : errorMessage(error);
       return;
@@ -401,7 +417,9 @@
     $('overlay').addEventListener('click', closeAll);
     ['checkout-modal'].forEach((id) =>
       $(id).addEventListener('click', (e) => { if (e.target === $(id)) closeAll(); }));
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAll(); });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !document.querySelector('dialog[open]')) closeAll();
+    });
 
     $('cart-btn').addEventListener('click', openDrawer);
     $('go-checkout').addEventListener('click', openCheckout);
