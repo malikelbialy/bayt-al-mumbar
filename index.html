@@ -52,7 +52,7 @@
     </div>
   </a>
   <div class="header-actions">
-    <button id="myorders-btn" type="button">📦 طلباتي</button>
+    <a id="myorders-btn" href="/track">📦 طلباتي <span id="orders-badge" hidden></span></a>
     <button id="cart-btn" type="button" aria-label="فتح السلة">
       🧺 السلة <span id="cart-count" aria-live="polite">0</span>
     </button>
@@ -138,15 +138,6 @@
       <button class="checkout-btn" id="submit-order" type="submit">تأكيد الطلب</button>
       <button class="checkout-btn" type="button" data-close style="background:var(--muted);margin-top:8px;">رجوع</button>
     </form>
-  </div>
-</div>
-
-<!-- My orders -->
-<div class="modal" id="myorders-modal" role="dialog" aria-modal="true" aria-labelledby="myorders-title">
-  <div class="modal-box" style="max-width:480px;">
-    <h2 id="myorders-title">طلباتي 📦</h2>
-    <div id="myorders-list"></div>
-    <button class="checkout-btn" type="button" data-close style="background:var(--muted);margin-top:6px;">إغلاق</button>
   </div>
 </div>
 

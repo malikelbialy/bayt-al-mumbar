@@ -118,10 +118,30 @@
 
     renderStats();
     renderOrders(fresh);
+    await checkCustomerMessages();
     if (fresh.size > 0) {
       beep();
       toast(`🔔 وصل ${fresh.size} طلب جديد`);
     }
+  }
+
+  // تنبيه لما عميل يبعت رسالة جديدة
+  async function checkCustomerMessages() {
+    const { data } = await sb.from('order_messages').select('order_id, created_at').eq('sender', 'customer');
+    if (!Array.isArray(data)) return;
+    const counts = {};
+    data.forEach((m) => { counts[m.order_id] = (counts[m.order_id] || 0) + 1; });
+    if (state.msgCounts) {
+      const hit = Object.keys(counts).find((id) => counts[id] > (state.msgCounts[id] || 0));
+      if (hit) {
+        const o = state.orders.find((x) => x.id === hit);
+        beep();
+        toast(`💬 رسالة جديدة من ${o ? o.customer_name : 'عميل'}`);
+        state.expanded.add(hit);
+        renderOrders(new Set());
+      }
+    }
+    state.msgCounts = counts;
   }
 
   function statsSince() {
@@ -213,7 +233,7 @@
       return;
     }
     box.innerHTML = msgs.map((m) =>
-      `<div class="msg ${m.sender === 'admin' ? 'admin' : 'customer'}"><span>${esc(m.message)}</span></div>`).join('');
+      `<div class="msg ${m.sender === 'admin' ? 'admin' : 'customer'}"><span>${esc(m.message)}</span><small style="display:block;opacity:.7;font-size:10px;margin-top:2px;">${esc(new Date(m.created_at).toLocaleTimeString('ar-SA', { hour: 'numeric', minute: '2-digit' }))}</small></div>`).join('');
     box.scrollTop = box.scrollHeight;
   }
 

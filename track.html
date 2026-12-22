@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>متابعة طلباتي | بيت الممبار</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#6B1E23">
+<link rel="icon" href="/assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Aref+Ruqaa:wght@400;700&family=Tajawal:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/site.css">
+<link rel="stylesheet" href="/css/track.css">
+</head>
+<body class="track-page">
+
+<header>
+  <a class="brand" href="/" aria-label="بيت الممبار — الرئيسية">
+    <img src="/assets/logo.png" alt="" width="46" height="46">
+    <div class="brand-text">
+      <p class="display">بيت الممبار</p>
+      <small>متابعة الطلبات</small>
+    </div>
+  </a>
+  <div class="header-actions">
+    <a class="back-link" href="/">← المنيو</a>
+  </div>
+</header>
+
+<main class="track-layout" id="track-root">
+  <section class="orders-pane" id="orders-pane" aria-label="طلباتي">
+    <div class="pane-head">
+      <h1 id="greeting">طلباتي</h1>
+      <p class="pane-note" id="persist-note"></p>
+    </div>
+    <div id="orders-list" aria-live="polite"></div>
+  </section>
+
+  <section class="chat-pane" id="chat-pane" aria-label="المحادثة" hidden>
+    <div class="chat-top">
+      <button type="button" class="chat-back" id="chat-back" aria-label="رجوع للطلبات">→</button>
+      <div class="chat-title">
+        <b id="chat-title">طلب</b>
+        <span id="chat-sub"></span>
+      </div>
+      <a class="call-btn" id="call-btn" href="tel:+966546268840" aria-label="اتصل بالمحل">📞</a>
+    </div>
+    <div class="order-timeline" id="chat-timeline"></div>
+    <div class="chat-scroll" id="chat-scroll" tabindex="0" aria-live="polite"></div>
+    <div class="quick-replies" id="quick-replies"></div>
+    <form class="chat-form" id="chat-form" autocomplete="off">
+      <input type="text" id="chat-input" maxlength="500" placeholder="اكتب رسالتك لبيت الممبار..." aria-label="رسالتك">
+      <button type="submit" id="chat-send">إرسال</button>
+    </form>
+    <p class="chat-closed" id="chat-closed" hidden>الطلب ده اتأرشف، لو محتاج حاجة اتصل بنا أو اعمل طلب جديد.</p>
+  </section>
+</main>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="/vendor/supabase.js"></script>
+<script src="/js/config.js"></script>
+<script src="/js/track.js"></script>
+</body>
+</html>

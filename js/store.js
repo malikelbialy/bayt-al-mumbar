@@ -10,7 +10,6 @@
   const RIYADH = { minLat: 24.35, maxLat: 25.10, minLng: 46.35, maxLng: 47.15 };
   const MAX_QTY = 50;
   const SAUDI_PHONE = /^(00966|966|0)?5\d{8}$/;
-  const CHAT_POLL_MS = 15000;
 
   const ERRORS = {
     invalid_name: 'اكتب اسمك (حرفين على الأقل)',
@@ -33,7 +32,7 @@
     orderType: 'delivery',
     location: null,         // { lat, lng }
     submitting: false,
-    chatTimer: null
+    lastOrderId: null
   };
 
   // ---------- أدوات ----------
@@ -266,8 +265,6 @@
     $('overlay').classList.remove('open');
     $('drawer').classList.remove('open');
     $('checkout-modal').classList.remove('open');
-    $('myorders-modal').classList.remove('open');
-    clearInterval(state.chatTimer);
   }
 
   // ---------- الطلب ----------
@@ -401,6 +398,7 @@
     writeStore('bam_orders', [orderId, ...readStore('bam_orders', [])].slice(0, 30));
     state.cart.clear();
     state.coupon = null;
+    state.lastOrderId = orderId;
     persistCart();
     renderCart();
 
@@ -415,76 +413,11 @@
       </div>`;
   }
 
-  // ---------- طلباتي + الشات ----------
-  const STATUS = { pending: 'قيد الانتظار', accepted: 'مقبول', rejected: 'مرفوض', completed: 'مكتمل', archived: 'مؤرشف' };
-
-  async function openMyOrders() {
-    closeAll();
-    $('myorders-modal').classList.add('open');
-    await refreshMyOrders();
-    state.chatTimer = setInterval(refreshChats, CHAT_POLL_MS);
-  }
-
-  async function refreshMyOrders() {
-    const list = $('myorders-list');
-    const ids = readStore('bam_orders', []);
-    if (ids.length === 0) {
-      list.innerHTML = '<p style="text-align:center;color:var(--muted);">لسه معملتش أي طلب من الجهاز ده</p>';
-      return;
-    }
-    list.innerHTML = '<p style="text-align:center;color:var(--muted);">جاري التحميل...</p>';
-    const { data: orders, error } = await sb.rpc('get_my_orders', { p_ids: ids });
-    if (error || !orders) {
-      list.innerHTML = '<p style="text-align:center;color:var(--maroon);">تعذر تحميل الطلبات، جرب تاني</p>';
-      return;
-    }
-    if (orders.length === 0) {
-      list.innerHTML = '<p style="text-align:center;color:var(--muted);">لسه معملتش أي طلب من الجهاز ده</p>';
-      return;
-    }
-    list.innerHTML = orders.map((o) => {
-      const status = STATUS[o.status] ? o.status : 'pending';
-      return `<div class="order-card" data-order="${esc(o.id)}">
-        <div class="order-head">
-          <b>طلب #${esc(String(o.id).slice(0, 6))}</b>
-          <span class="badge ${status}">${STATUS[status]}</span>
-        </div>
-        <div class="order-total">${fmt(o.total)} ريال — ${esc(new Date(o.created_at).toLocaleString('ar-SA'))}</div>
-        <div class="chat-box" id="chat-${esc(o.id)}"></div>
-        <div class="chat-input-row">
-          <input type="text" maxlength="500" id="chat-input-${esc(o.id)}" placeholder="اكتب رسالة للمحل..." aria-label="رسالة للمحل">
-          <button type="button" data-send="${esc(o.id)}">إرسال</button>
-        </div>
-      </div>`;
-    }).join('');
-    refreshChats();
-  }
-
-  function refreshChats() {
-    document.querySelectorAll('#myorders-list [data-order]').forEach((card) => loadChat(card.dataset.order));
-  }
-
-  async function loadChat(orderId) {
-    const box = $('chat-' + orderId);
-    if (!box) return;
-    const { data: msgs } = await sb.rpc('get_order_messages', { p_order: orderId });
-    if (!Array.isArray(msgs) || msgs.length === 0) {
-      box.innerHTML = '<p style="text-align:center;color:var(--muted);font-size:12px;">مفيش رسايل لسه</p>';
-      return;
-    }
-    box.innerHTML = msgs.map((m) =>
-      `<div class="msg ${m.sender === 'admin' ? 'admin' : 'customer'}"><span>${esc(m.message)}</span></div>`).join('');
-    box.scrollTop = box.scrollHeight;
-  }
-
-  async function sendMessage(orderId) {
-    const input = $('chat-input-' + orderId);
-    const text = input.value.trim();
-    if (!text) return;
-    input.value = '';
-    const { error } = await sb.rpc('send_customer_message', { p_order: orderId, p_message: text });
-    if (error) { toast('تعذر إرسال الرسالة', true); input.value = text; return; }
-    loadChat(orderId);
+  // عدد الطلبات المحفوظة على الجهاز على زرار "طلباتي"
+  function showOrdersBadge() {
+    const n = readStore('bam_orders', []).length;
+    const badge = $('orders-badge');
+    if (badge && n > 0) { badge.textContent = String(n); badge.hidden = false; }
   }
 
   // ---------- ربط الأحداث ----------
@@ -493,12 +426,11 @@
       const t = e.target.closest('button, [data-close]');
       if (!t) return;
       if (t.dataset.close !== undefined || t.id === 'done-btn') { if (t.id === 'done-btn') location.reload(); else closeAll(); return; }
-      if (t.id === 'track-btn') { try { sessionStorage.setItem('bam_open_orders', '1'); } catch { /* ignore */ } location.reload(); return; }
+      if (t.id === 'track-btn') { location.href = '/track#' + (state.lastOrderId || ''); return; }
       if (t.id === 'retry-menu') { loadMenu(); return; }
       if (t.dataset.step) { stepQty(t.dataset.id, parseFloat(t.dataset.step)); return; }
       if (t.dataset.add) { addToCart(t.dataset.add); return; }
       if (t.dataset.remove) { state.cart.delete(String(t.dataset.remove)); persistCart(); renderCart(); return; }
-      if (t.dataset.send) { sendMessage(t.dataset.send); return; }
       if (t.dataset.cat) {
         $(t.dataset.cat).scrollIntoView({ behavior: 'smooth' });
         document.querySelectorAll('.cat-pill').forEach((p) => p.classList.toggle('active', p === t));
@@ -506,15 +438,11 @@
     });
 
     $('overlay').addEventListener('click', closeAll);
-    ['checkout-modal', 'myorders-modal'].forEach((id) =>
+    ['checkout-modal'].forEach((id) =>
       $(id).addEventListener('click', (e) => { if (e.target === $(id)) closeAll(); }));
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAll(); });
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && e.target.id?.startsWith('chat-input-')) sendMessage(e.target.id.slice('chat-input-'.length));
-    });
 
     $('cart-btn').addEventListener('click', openDrawer);
-    $('myorders-btn').addEventListener('click', openMyOrders);
     $('go-checkout').addEventListener('click', openCheckout);
     $('ot-delivery').addEventListener('click', () => setOrderType('delivery'));
     $('ot-pickup').addEventListener('click', () => setOrderType('pickup'));
@@ -527,7 +455,5 @@
   bindHeaderScroll();
   renderCart();
   loadMenu();
-  try {
-    if (sessionStorage.getItem('bam_open_orders')) { sessionStorage.removeItem('bam_open_orders'); openMyOrders(); }
-  } catch { /* ignore */ }
+  showOrdersBadge();
 })();
