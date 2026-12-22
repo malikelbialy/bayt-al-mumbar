@@ -137,7 +137,7 @@ begin
   end if;
 
   if p_type = 'pickup' then
-    v_address := 'استلام من المحل';
+    v_address := 'استلام من البيت';
   else
     if coalesce(p_address, '') !~ '^https://www\.google\.com/maps\?q=-?[0-9]{1,3}(\.[0-9]+)?,-?[0-9]{1,3}(\.[0-9]+)?$' then
       raise exception 'invalid_location';

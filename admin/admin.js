@@ -178,7 +178,7 @@
       <tr class="${fresh.has(o.id) ? 'new-order' : ''}">
         <td>${esc(o.customer_name)}</td>
         <td dir="ltr" style="text-align:right;"><a href="tel:${esc(o.customer_phone)}">${esc(o.customer_phone)}</a></td>
-        <td>${o.order_type === 'pickup' ? '🏪 استلام' : '🚚 توصيل'}</td>
+        <td>${o.order_type === 'pickup' ? '🏠 استلام من البيت' : '🚚 توصيل'}</td>
         <td>${fmt(o.total)} ريال</td>
         <td><span class="badge ${status}">${STATUS[status]}</span></td>
         <td>${esc(new Date(o.created_at).toLocaleString('ar-SA'))}</td>

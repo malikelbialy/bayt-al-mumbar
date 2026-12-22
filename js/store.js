@@ -16,7 +16,7 @@
     invalid_name: 'اكتب اسمك (حرفين على الأقل)',
     invalid_phone: 'رقم الجوال لازم يكون رقم سعودي زي 05xxxxxxxx',
     invalid_location: 'حدد موقعك تاني من فضلك',
-    outside_riyadh: 'التوصيل متاح داخل الرياض فقط — جرب "استلام من المحل"',
+    outside_riyadh: 'التوصيل متاح داخل الرياض فقط — جرب "استلام من البيت"',
     invalid_items: 'السلة فيها مشكلة، حدّثها وجرب تاني',
     invalid_product: 'في صنف في سلتك بقى غير متاح أو سعره اتغير — افتح السلة وراجعها',
     invalid_qty: 'في كمية غير صحيحة في السلة',
@@ -306,7 +306,7 @@
       if (!inside) {
         state.location = null;
         btn.classList.remove('located');
-        status.textContent = 'التوصيل متاح داخل الرياض بس حاليًا — جرب "استلام من المحل"';
+        status.textContent = 'التوصيل متاح داخل الرياض بس حاليًا — جرب "استلام من البيت"';
         status.className = 'err';
         return;
       }
@@ -369,7 +369,7 @@
     if (lines.length === 0) { toast('السلة فاضية', true); return; }
 
     const address = state.orderType === 'pickup'
-      ? 'استلام من المحل'
+      ? 'استلام من البيت'
       : `https://www.google.com/maps?q=${state.location.lat},${state.location.lng}`;
 
     const btn = $('submit-order');
