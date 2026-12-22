@@ -1,15 +1,15 @@
 (() => {
   'use strict';
 
-  const { SUPABASE_URL, SUPABASE_ANON_KEY } = window.BAM_CONFIG;
-  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    auth: { persistSession: false, autoRefreshToken: false }
-  });
+  const {
+    KEYS, $, esc, money, shortId, isSaudiPhone, sb, rpc, store, keepStorage, customer,
+    orderIds, chatToken, newChatToken, saveChatToken, toast, setBadge, fetchOrders, watchChatBadge
+  } = window.BAM;
 
   // حدود تقريبية لمدينة الرياض (نفس القيم في الداتابيز)
   const RIYADH = { minLat: 24.35, maxLat: 25.10, minLng: 46.35, maxLng: 47.15 };
   const MAX_QTY = 50;
-  const SAUDI_PHONE = /^(00966|966|0)?5\d{8}$/;
+  const MAX_SAVED_ORDERS = 30;
 
   const ERRORS = {
     invalid_name: 'اكتب اسمك (حرفين على الأقل)',
@@ -21,44 +21,21 @@
     invalid_qty: 'في كمية غير صحيحة في السلة',
     invalid_coupon: 'الكوبون غير صالح',
     coupon_exhausted: 'الكوبون ده خلص',
-    too_many_orders: 'عملت طلبات كتير في وقت قصير. كلمنا على الرقم لو محتاج مساعدة'
+    too_many_orders: 'عملت طلبات كتير في وقت قصير. كلمنا في الشات لو محتاج مساعدة',
+    rate_limited: 'في محاولات كتير من شبكتك دلوقتي. استنى شوية، أو كلمنا على الرقم'
   };
 
-  const $ = (id) => document.getElementById(id);
   const state = {
     products: [],
     cart: new Map(),        // product id -> qty
     coupon: null,           // { code, discount_type, discount_value }
     orderType: 'delivery',
     location: null,         // { lat, lng }
-    submitting: false,
-    lastOrderId: null
+    submitting: false
   };
 
   // ---------- أدوات ----------
-  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => (
-    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
-  ));
-  const fmt = (n) => Number(n).toFixed(0);
   const formatQty = (n) => (Number.isInteger(n) ? String(n) : String(+n.toFixed(2)));
-
-  function readStore(key, fallback) {
-    try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; }
-    catch { return fallback; }
-  }
-  function writeStore(key, value) {
-    try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* التخزين ممنوع — مش مشكلة */ }
-  }
-
-  let toastTimer;
-  function toast(message, isError = false) {
-    const el = $('toast');
-    el.textContent = message;
-    el.classList.toggle('err', isError);
-    el.classList.add('show');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
-  }
 
   function errorMessage(error) {
     const text = String(error?.message || '');
@@ -164,7 +141,7 @@
     const id = esc(p.id);
     const ribbon = p.available ? '' : '<div class="ribbon">غير متوفر</div>';
     const price = hasPrice
-      ? `<span class="price">${fmt(p.price)} ريال</span><span class="unit-badge">${esc(p.unit)}</span>`
+      ? `<span class="price">${money(p.price)} ريال</span><span class="unit-badge">${esc(p.unit)}</span>`
       : `<span class="note">${esc(p.price_note || 'تواصل للسعر')}</span>`;
     const extra = hasPrice && p.price_note ? `<div class="note" style="font-size:11.5px;">${esc(p.price_note)}</div>` : '';
 
@@ -172,7 +149,7 @@
     if (!p.available) {
       action = '<div class="contact-note">غير متاح حالياً</div>';
     } else if (!hasPrice) {
-      action = '<div class="contact-note">للاستفسار عن السعر تواصل معنا</div>';
+      action = `<a class="ask-price" href="/chat#ask=${encodeURIComponent(p.name)}">اسأل عن السعر في الشات</a>`;
     } else {
       const step = p.unit === 'كيلو' ? 0.25 : 1;
       action = `<div class="qty-row">
@@ -207,7 +184,7 @@
     input.value = '0';
     persistCart();
     renderCart();
-    const badge = $('cart-count');
+    const badge = $('cart-badge');
     badge.classList.remove('bump');
     void badge.offsetWidth;
     badge.classList.add('bump');
@@ -215,10 +192,10 @@
   }
 
   // ---------- السلة ----------
-  function persistCart() { writeStore('bam_cart', [...state.cart.entries()]); }
+  function persistCart() { store.write(KEYS.cart, [...state.cart.entries()]); }
   function restoreCart() {
     state.cart.clear();
-    readStore('bam_cart', []).forEach(([id, qty]) => {
+    store.read(KEYS.cart, []).forEach(([id, qty]) => {
       const p = findProduct(id);
       if (p && p.available && p.price != null && Number(qty) > 0) state.cart.set(String(id), Math.min(MAX_QTY, Number(qty)));
     });
@@ -241,7 +218,7 @@
 
   function renderCart() {
     const lines = cartLines();
-    $('cart-count').textContent = lines.length;
+    setBadge('cart-badge', lines.length, 'صنف في السلة');
     $('go-checkout').disabled = lines.length === 0;
     $('cart-body').innerHTML = lines.length === 0
       ? '<div class="empty-cart">السلة فاضية لسه 🧺<br><small>أضف أصناف من المنيو</small></div>'
@@ -249,14 +226,14 @@
         <div class="cart-item">
           <div>
             <div class="ci-name">${esc(product.name)}</div>
-            <div class="ci-meta">${formatQty(qty)} ${esc(product.unit)} × ${fmt(product.price)} ريال</div>
+            <div class="ci-meta">${formatQty(qty)} ${esc(product.unit)} × ${money(product.price)} ريال</div>
           </div>
           <div style="text-align:left;">
-            <div style="font-weight:700;">${fmt(qty * product.price)} ريال</div>
+            <div style="font-weight:700;">${money(qty * product.price)} ريال</div>
             <button type="button" class="ci-remove" data-remove="${esc(product.id)}">حذف</button>
           </div>
         </div>`).join('');
-    $('sum-subtotal').textContent = fmt(subtotal()) + ' ريال';
+    $('sum-subtotal').textContent = money(subtotal()) + ' ريال';
   }
 
   // ---------- النوافذ ----------
@@ -270,7 +247,7 @@
   // ---------- الطلب ----------
   function openCheckout() {
     closeAll();
-    const saved = readStore('bam_customer', null);
+    const saved = customer();
     if (saved) {
       if (!$('f-name').value) $('f-name').value = saved.name || '';
       if (!$('f-phone').value) $('f-phone').value = saved.phone || '';
@@ -322,12 +299,12 @@
     const code = $('f-coupon').value.trim();
     const msg = $('coupon-msg');
     if (!code) return;
-    const { data, error } = await sb.rpc('check_coupon', { p_code: code });
+    const { data, error } = await rpc('check_coupon', { p_code: code });
     const row = Array.isArray(data) ? data[0] : null;
     if (error || !row) {
       state.coupon = null;
       msg.style.color = '#c0392b';
-      msg.textContent = 'الكوبون غير صالح أو منتهي';
+      msg.textContent = error ? errorMessage(error) : 'الكوبون غير صالح أو منتهي';
     } else {
       state.coupon = { code, discount_type: row.discount_type, discount_value: row.discount_value };
       msg.style.color = 'var(--olive)';
@@ -339,10 +316,10 @@
   function updateTotals() {
     const sub = subtotal();
     const discount = discountFor(sub);
-    $('chk-subtotal').textContent = fmt(sub) + ' ريال';
-    $('chk-total').textContent = fmt(sub - discount) + ' ريال';
+    $('chk-subtotal').textContent = money(sub) + ' ريال';
+    $('chk-total').textContent = money(sub - discount) + ' ريال';
     $('chk-discount-row').style.display = discount > 0 ? 'flex' : 'none';
-    $('chk-discount').textContent = '-' + fmt(discount) + ' ريال';
+    $('chk-discount').textContent = '-' + money(discount) + ' ريال';
   }
 
   function showFormError(text, inputId) {
@@ -358,9 +335,8 @@
 
     const name = $('f-name').value.trim();
     const phone = $('f-phone').value.trim();
-    const digits = phone.replace(/\D/g, '');
     if (name.length < 2) { showFormError(ERRORS.invalid_name, 'f-name'); return; }
-    if (!SAUDI_PHONE.test(digits)) { showFormError(ERRORS.invalid_phone, 'f-phone'); return; }
+    if (!isSaudiPhone(phone)) { showFormError(ERRORS.invalid_phone, 'f-phone'); return; }
     if (state.orderType === 'delivery' && !state.location) { toast('اضغط "حدد موقعي تلقائيًا" الأول (التوصيل داخل الرياض فقط)', true); return; }
     const lines = cartLines();
     if (lines.length === 0) { toast('السلة فاضية', true); return; }
@@ -374,14 +350,16 @@
     btn.disabled = true;
     btn.textContent = 'جاري إرسال الطلب...';
 
-    const { data: orderId, error } = await sb.rpc('create_order', {
+    const token = chatToken() || newChatToken();
+    const { data: orderId, error } = await rpc('create_order', {
       p_name: name,
       p_phone: phone,
       p_type: state.orderType,
       p_address: address,
       p_notes: $('f-notes').value.trim(),
       p_coupon: state.coupon ? state.coupon.code : '',
-      p_items: lines.map((l) => ({ id: l.product.id, qty: l.qty }))
+      p_items: lines.map((l) => ({ id: l.product.id, qty: l.qty })),
+      p_chat: token
     });
 
     state.submitting = false;
@@ -394,11 +372,12 @@
       return;
     }
 
-    writeStore('bam_customer', { name, phone });
-    writeStore('bam_orders', [orderId, ...readStore('bam_orders', [])].slice(0, 30));
+    store.write(KEYS.customer, { name, phone });
+    store.write(KEYS.orders, [orderId, ...orderIds()].slice(0, MAX_SAVED_ORDERS));
+    saveChatToken(token);
+    keepStorage();
     state.cart.clear();
     state.coupon = null;
-    state.lastOrderId = orderId;
     persistCart();
     renderCart();
 
@@ -407,17 +386,11 @@
         <div class="success-seal">✓</div>
         <h2>تم استلام طلبك!</h2>
         <p>هنتواصل معاك على ${esc(phone)} لتأكيد الطلب.</p>
-        <p style="color:var(--muted);font-size:12px;">رقم الطلب: ${esc(String(orderId).slice(0, 8))}</p>
-        <button class="checkout-btn" type="button" id="done-btn">رجوع للمنيو</button>
-        <button class="checkout-btn" type="button" id="track-btn" style="background:var(--olive);margin-top:8px;">تابع طلبي</button>
+        <p class="order-ref">رقم الطلب: ${esc(shortId(orderId))}</p>
+        <a class="checkout-btn" href="/track#${esc(orderId)}">تابع طلبي</a>
+        <button class="checkout-btn alt" type="button" id="done-btn">رجوع للمنيو</button>
+        <p class="after-order">عايز تغيّر حاجة؟ <a href="/chat#order=${esc(orderId)}">كلّمنا في الشات</a></p>
       </div>`;
-  }
-
-  // عدد الطلبات المحفوظة على الجهاز على زرار "طلباتي"
-  function showOrdersBadge() {
-    const n = readStore('bam_orders', []).length;
-    const badge = $('orders-badge');
-    if (badge && n > 0) { badge.textContent = String(n); badge.hidden = false; }
   }
 
   // ---------- ربط الأحداث ----------
@@ -426,7 +399,6 @@
       const t = e.target.closest('button, [data-close]');
       if (!t) return;
       if (t.dataset.close !== undefined || t.id === 'done-btn') { if (t.id === 'done-btn') location.reload(); else closeAll(); return; }
-      if (t.id === 'track-btn') { location.href = '/track#' + (state.lastOrderId || ''); return; }
       if (t.id === 'retry-menu') { loadMenu(); return; }
       if (t.dataset.step) { stepQty(t.dataset.id, parseFloat(t.dataset.step)); return; }
       if (t.dataset.add) { addToCart(t.dataset.add); return; }
@@ -455,5 +427,7 @@
   bindHeaderScroll();
   renderCart();
   loadMenu();
-  showOrdersBadge();
+  fetchOrders();
+  watchChatBadge();
+  if (location.hash === '#cart') { history.replaceState(null, '', '/'); openDrawer(); }
 })();

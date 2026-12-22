@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>بيت الممبار | أكل بيتي مصري في الرياض — طيور ولحوم ومحشي وأكل جاهز</title>
 <meta name="description" content="بيت الممبار: أكل بيتي مصري في الرياض. طيور فرش، لحوم، محشي، تجهيزات ومفرزات وأكل جاهز. اطلب أونلاين واستلم من البيت أو بالتوصيل داخل الرياض.">
 <meta name="theme-color" content="#6B1E23">
@@ -51,12 +51,12 @@
       <small>أكل بيتي مصري أصيل</small>
     </div>
   </a>
-  <div class="header-actions">
-    <a id="myorders-btn" href="/track">📦 طلباتي <span id="orders-badge" hidden></span></a>
-    <button id="cart-btn" type="button" aria-label="فتح السلة">
-      🧺 السلة <span id="cart-count" aria-live="polite">0</span>
-    </button>
-  </div>
+  <nav class="site-nav" aria-label="أقسام الموقع">
+    <a class="nav-link" href="/" aria-current="page"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#menu"/></svg><span>المنيو</span></a>
+    <a class="nav-link" href="/track"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#orders"/></svg><span>طلباتي</span><b class="nav-count" id="orders-badge" hidden></b></a>
+    <a class="nav-link" href="/chat"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#chat"/></svg><span>الشات</span><b class="nav-count" id="chat-badge" hidden></b></a>
+    <button class="nav-link nav-cart" id="cart-btn" type="button"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#cart"/></svg><span>السلة</span><b class="nav-count" id="cart-badge" hidden></b></button>
+  </nav>
 </header>
 
 <section class="hero">
@@ -64,8 +64,9 @@
   <p>طيور فرش، لحوم مفرزة، محشي وأكل جاهز على أصول البيت المصري</p>
   <div class="tape">اطلب الآن — التوصيل داخل الرياض فقط</div>
   <div class="hero-actions">
-    <a href="tel:+966546268840" id="call-link">📞 اتصل بنا: ‎+966 54 626 8840</a>
-    <a class="wa" href="https://wa.me/966546268840" target="_blank" rel="noopener noreferrer">💬 واتساب</a>
+    <a class="primary" href="/chat"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#chat"/></svg>كلّمنا في الشات</a>
+    <a href="tel:+966546268840"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#phone"/></svg><span dir="ltr">+966 54 626 8840</span></a>
+    <a href="https://wa.me/966546268840" target="_blank" rel="noopener noreferrer">واتساب</a>
   </div>
 </section>
 
@@ -145,6 +146,8 @@
 
 <script src="/vendor/supabase.js"></script>
 <script src="/js/config.js"></script>
+<script src="/js/util.js"></script>
+<script src="/js/common.js"></script>
 <script src="/js/store.js"></script>
 </body>
 </html>

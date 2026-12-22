@@ -6,60 +6,65 @@
     auth: { persistSession: true, autoRefreshToken: true, storageKey: 'bam-admin-auth' }
   });
 
-  const POLL_MS = 20000;
+  const { $, esc, money, formatDateTime, toast } = window.BAM_UTIL;
+  const PULSE_MS = 5000;
+  const PULSE_HIDDEN_MS = 15000;
+  const PRESENT_WITHIN_MS = 3 * 60 * 1000;   // بعدها العميل ما يشوفش "موجودين دلوقتي"
+  const ORDERS_PAGE = 200;
+  const DELETE_BATCH = 100;
+  const PAGE_TITLE = 'لوحة تحكم | بيت الممبار';
   const STATUS = { pending: 'قيد الانتظار', accepted: 'مقبول', rejected: 'مرفوض', completed: 'مكتمل', archived: 'مؤرشف' };
-  const $ = (id) => document.getElementById(id);
 
   const state = {
     orders: [],
-    items: {},            // order_id -> items[]
+    ordersLimit: ORDERS_PAGE,
+    newestOrder: null,    // null قبل أول تحميل
     filter: 'all',
-    knownOrderIds: null,  // null قبل أول تحميل
     expanded: new Set(),
-    pollTimer: null,
-    products: []
+    products: [],
+    seen: { orders: null, chats: null },
+    unread: 0,
+    lastTouch: Date.now(),
+    session: 0,
+    pulseTimer: null
   };
+  let inbox;
 
   // ---------- أدوات ----------
-  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => (
-    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
-  ));
-  const fmt = (n) => Number(n).toFixed(0);
   const safeStatus = (s) => (STATUS[s] ? s : 'pending');
 
   // رابط الخريطة لازم يكون من جوجل ماب بس (حماية من روابط خبيثة)
   const mapUrl = (value) => (/^https:\/\/www\.google\.com\/maps\?q=-?[\d.]+,-?[\d.]+$/.test(value || '') ? value : null);
 
-  let toastTimer;
-  function toast(message, isError = false) {
-    const el = $('toast');
-    el.textContent = message;
-    el.classList.toggle('err', isError);
-    el.classList.add('show');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('show'), 3000);
+  // المتصفح بيمنع الصوت لحد أول ضغطة في الصفحة، فبنجهزه معاها ونستخدم نفس القناة كل مرة
+  let audio = null;
+  function unlockAudio() {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!audio && Ctx) audio = new Ctx();
+    if (audio?.state === 'suspended') audio.resume();
   }
-
   function beep() {
-    try {
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      const ctx = new Ctx();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.frequency.value = 880;
-      gain.gain.setValueAtTime(0.15, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.5);
-      osc.connect(gain); gain.connect(ctx.destination);
-      osc.start(); osc.stop(ctx.currentTime + 0.5);
-    } catch { /* الصوت مش متاح — مش مشكلة */ }
+    if (!audio || audio.state !== 'running') return;
+    const osc = audio.createOscillator();
+    const gain = audio.createGain();
+    osc.frequency.value = 880;
+    gain.gain.setValueAtTime(0.15, audio.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.5);
+    osc.connect(gain); gain.connect(audio.destination);
+    osc.start(); osc.stop(audio.currentTime + 0.5);
   }
+  function notify(message) { beep(); toast(message); }
 
   // ---------- الدخول ----------
   function showLogin(message = '') {
     $('dashboard').classList.add('hidden');
     $('login-screen').classList.remove('hidden');
     $('login-error').textContent = message;
-    clearInterval(state.pollTimer);
+    state.session += 1;
+    clearTimeout(state.pulseTimer);
+    Object.assign(state, { orders: [], newestOrder: null, unread: 0, seen: { orders: null, chats: null } });
+    inbox.reset();
+    document.title = PAGE_TITLE;
   }
 
   async function showDashboard(user) {
@@ -72,9 +77,29 @@
     $('login-screen').classList.add('hidden');
     $('dashboard').classList.remove('hidden');
     $('who').textContent = user?.email || '';
-    await Promise.all([loadOrders(), loadProducts(), loadCoupons()]);
-    clearInterval(state.pollTimer);
-    state.pollTimer = setInterval(() => loadOrders(true), POLL_MS);
+    await Promise.all([loadProducts(), loadCoupons(), pulse()]);
+  }
+
+  // طلب صغير كل كام ثانية: لو في جديد في الطلبات أو المحادثات بنحمّله، غير كده ولا حاجة
+  async function pulse() {
+    clearTimeout(state.pulseTimer);
+    const { session } = state;
+    const present = !document.hidden && Date.now() - state.lastTouch < PRESENT_WITHIN_MS;
+    const { data, error, status } = await sb.rpc('admin_pulse', { p_active: present });
+    if (session !== state.session) return;
+    if (status === 401 || status === 403) { showLogin('انتهت الجلسة، سجّل دخول تاني'); return; }
+    let ok = !error;
+    if (ok) {
+      try {
+        if (data.orders !== state.seen.orders) { await loadOrders(); state.seen.orders = data.orders; }
+        if (data.chats !== state.seen.chats) { await inbox.refresh(); state.seen.chats = data.chats; }
+        state.unread = data.unread;
+      } catch (e) { console.error(e); ok = false; }
+    }
+    if (session !== state.session) return;
+    $('offline').classList.toggle('hidden', ok);
+    renderBadges();
+    state.pulseTimer = setTimeout(pulse, document.hidden ? PULSE_HIDDEN_MS : PULSE_MS);
   }
 
   async function onLogin(e) {
@@ -94,54 +119,24 @@
 
   async function logout() {
     await sb.auth.signOut();
-    state.knownOrderIds = null;
     showLogin();
   }
 
   // ---------- الطلبات ----------
-  async function loadOrders(isPoll = false) {
-    const { data: orders, error } = await sb.from('orders').select('*').order('created_at', { ascending: false });
-    if (error) {
-      console.error(error);
-      if (!isPoll) toast('تعذر تحميل الطلبات', true);
-      if (/JWT|expired|401/i.test(error.message || '')) showLogin('انتهت الجلسة، سجّل دخول تاني');
-      return;
-    }
-    const { data: items } = await sb.from('order_items').select('*');
-    state.items = {};
-    (items || []).forEach((it) => { (state.items[it.order_id] = state.items[it.order_id] || []).push(it); });
-
-    const fresh = new Set();
-    if (state.knownOrderIds) orders.forEach((o) => { if (!state.knownOrderIds.has(o.id)) fresh.add(o.id); });
-    state.knownOrderIds = new Set(orders.map((o) => o.id));
-    state.orders = orders;
-
+  async function loadOrders() {
+    const { data, error } = await sb.from('orders').select('*, order_items(*)')
+      .order('created_at', { ascending: false }).limit(state.ordersLimit);
+    if (error) throw error;
+    const newest = state.newestOrder;
+    const fresh = new Set(newest === null ? [] : data.filter((o) => new Date(o.created_at).getTime() > newest).map((o) => o.id));
+    state.orders = data;
+    state.newestOrder = data.length ? new Date(data[0].created_at).getTime() : (newest ?? 0);
     renderStats();
     renderOrders(fresh);
-    await checkCustomerMessages();
-    if (fresh.size > 0) {
-      beep();
-      toast(`🔔 وصل ${fresh.size} طلب جديد`);
-    }
+    if (fresh.size > 0) notify(fresh.size === 1 ? '🔔 وصل طلب جديد' : `🔔 وصل ${fresh.size} طلبات جديدة`);
   }
-
-  // تنبيه لما عميل يبعت رسالة جديدة
-  async function checkCustomerMessages() {
-    const { data } = await sb.from('order_messages').select('order_id, created_at').eq('sender', 'customer');
-    if (!Array.isArray(data)) return;
-    const counts = {};
-    data.forEach((m) => { counts[m.order_id] = (counts[m.order_id] || 0) + 1; });
-    if (state.msgCounts) {
-      const hit = Object.keys(counts).find((id) => counts[id] > (state.msgCounts[id] || 0));
-      if (hit) {
-        const o = state.orders.find((x) => x.id === hit);
-        beep();
-        toast(`💬 رسالة جديدة من ${o ? o.customer_name : 'عميل'}`);
-        state.expanded.add(hit);
-        renderOrders(new Set());
-      }
-    }
-    state.msgCounts = counts;
+  async function reloadOrders() {
+    try { await loadOrders(); } catch (e) { console.error(e); toast('تعذر تحميل الطلبات', true); }
   }
 
   function statsSince() {
@@ -159,23 +154,31 @@
     $('order-stats').innerHTML = `
       <div class="stat"><b>${pending}</b><span>طلبات قيد الانتظار</span></div>
       <div class="stat"><b>${today.length}</b><span>طلبات اليوم</span></div>
-      <div class="stat"><b>${fmt(sales)}</b><span>مبيعات اليوم (ريال)</span></div>
+      <div class="stat"><b>${money(sales)}</b><span>مبيعات اليوم (ريال)</span></div>
       <button class="btn ghost" type="button" style="align-self:center;" data-action="reset-stats">🔄 مسح إحصائيات اليوم</button>`;
-    const badge = $('pending-badge');
-    badge.textContent = pending;
-    badge.classList.toggle('hidden', pending === 0);
-    document.title = pending > 0 ? `(${pending}) لوحة تحكم | بيت الممبار` : 'لوحة تحكم | بيت الممبار';
+    renderBadges();
+  }
+
+  function renderBadges() {
+    const pending = state.orders.filter((o) => o.status === 'pending').length;
+    [['pending-badge', pending], ['chats-badge', state.unread]].forEach(([id, n]) => {
+      $(id).textContent = n;
+      $(id).classList.toggle('hidden', n === 0);
+    });
+    const waiting = pending + state.unread;
+    document.title = waiting > 0 ? `(${waiting}) ${PAGE_TITLE}` : PAGE_TITLE;
   }
 
   function renderOrders(fresh = new Set()) {
     const body = $('orders-body');
     const list = state.filter === 'all' ? state.orders : state.orders.filter((o) => o.status === state.filter);
+    $('more-orders').classList.toggle('hidden', state.orders.length < state.ordersLimit);
     if (list.length === 0) { body.innerHTML = '<tr><td colspan="7" class="empty">لا توجد طلبات</td></tr>'; return; }
 
     body.innerHTML = list.map((o) => {
       const status = safeStatus(o.status);
       const id = esc(o.id);
-      const items = (state.items[o.id] || [])
+      const items = (o.order_items || [])
         .map((it) => `<li>${esc(it.product_name)} — ${esc(it.quantity)} ${esc(it.unit)} × ${esc(it.price)} ريال</li>`).join('');
       let actions = '—';
       if (status === 'pending') {
@@ -199,75 +202,61 @@
         <td>${esc(o.customer_name)}</td>
         <td dir="ltr" style="text-align:right;"><a href="tel:${esc(o.customer_phone)}">${esc(o.customer_phone)}</a></td>
         <td>${o.order_type === 'pickup' ? '🏠 استلام من البيت' : '🚚 توصيل'}</td>
-        <td>${fmt(o.total)} ريال</td>
+        <td>${money(o.total)} ريال</td>
         <td><span class="badge ${status}">${STATUS[status]}</span></td>
-        <td>${esc(new Date(o.created_at).toLocaleString('ar-SA'))}</td>
+        <td>${esc(formatDateTime.format(new Date(o.created_at)))}</td>
         <td>${actions}</td>
       </tr>
       <tr class="expand-row" id="exp-${id}" style="display:${open ? 'table-row' : 'none'};">
         <td colspan="7">
           <b>الموقع:</b> ${where}<br>
           ${o.notes ? `<b>ملاحظات:</b> ${esc(o.notes)}<br>` : ''}
-          ${o.coupon_code ? `<b>كوبون:</b> ${esc(o.coupon_code)} (خصم ${fmt(o.discount)} ريال)<br>` : ''}
+          ${o.coupon_code ? `<b>كوبون:</b> ${esc(o.coupon_code)} (خصم ${money(o.discount)} ريال)<br>` : ''}
           <b>الأصناف:</b>
           <ul class="items-list">${items}</ul>
-          <b>المحادثة مع العميل:</b>
-          <div class="chat-box" id="chat-${id}"></div>
-          <div class="chat-input-row">
-            <input type="text" id="chat-input-${id}" maxlength="500" placeholder="اكتب رد للعميل..." aria-label="رد للعميل">
-            <button type="button" data-action="send" data-id="${id}">إرسال</button>
+          <div class="contact-row">
+            ${o.chat_id ? `<button type="button" class="btn accept" data-action="chat" data-id="${esc(o.chat_id)}">كلّم العميل في الشات</button>` : ''}
+            <a class="btn ghost" href="tel:${esc(o.customer_phone)}">اتصل</a>
+            <a class="btn ghost" href="https://wa.me/966${esc(String(o.customer_phone).slice(1))}" target="_blank" rel="noopener noreferrer">واتساب</a>
           </div>
         </td>
       </tr>`;
     }).join('');
-
-    state.expanded.forEach((id) => loadChat(id));
   }
 
-  async function loadChat(orderId) {
-    const box = $('chat-' + orderId);
-    if (!box) return;
-    const { data: msgs } = await sb.from('order_messages').select('*').eq('order_id', orderId).order('created_at');
-    if (!msgs || msgs.length === 0) {
-      box.innerHTML = '<p style="color:var(--muted);font-size:12px;">مفيش رسايل لسه</p>';
-      return;
-    }
-    box.innerHTML = msgs.map((m) =>
-      `<div class="msg ${m.sender === 'admin' ? 'admin' : 'customer'}"><span>${esc(m.message)}</span><small style="display:block;opacity:.7;font-size:10px;margin-top:2px;">${esc(new Date(m.created_at).toLocaleTimeString('ar-SA', { hour: 'numeric', minute: '2-digit' }))}</small></div>`).join('');
-    box.scrollTop = box.scrollHeight;
-  }
-
-  async function sendAdminMessage(orderId) {
-    const input = $('chat-input-' + orderId);
-    const text = input.value.trim();
-    if (!text) return;
-    input.value = '';
-    const { error } = await sb.from('order_messages').insert({ order_id: orderId, sender: 'admin', message: text });
-    if (error) { toast('تعذر إرسال الرسالة', true); input.value = text; return; }
-    loadChat(orderId);
+  function openOrder(id) {
+    if (!state.orders.some((o) => o.id === id)) { toast('الطلب ده مش في القايمة المحمّلة', true); return; }
+    showTab('orders');
+    state.filter = 'all';
+    document.querySelectorAll('#order-filters button[data-status]').forEach((x) => x.classList.toggle('active', x.dataset.status === 'all'));
+    state.expanded.add(id);
+    renderOrders(new Set([id]));
+    $('exp-' + id).scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
 
   async function updateStatus(id, status) {
     const { error } = await sb.from('orders').update({ status }).eq('id', id);
     if (error) { toast('حصل خطأ في تحديث الطلب', true); console.error(error); return; }
     toast('تم تحديث الطلب ✓');
-    await loadOrders(true);
+    await reloadOrders();
   }
 
   async function deleteOrder(id) {
-    if (!confirm('هيتمسح الطلب ده نهائيًا من قاعدة البيانات (مع رسايله وأصنافه). متأكد؟')) return;
+    if (!confirm('هيتمسح الطلب ده نهائيًا من قاعدة البيانات (مع أصنافه، ومحادثة العميل بتفضل). متأكد؟')) return;
     const { error } = await sb.from('orders').delete().eq('id', id);
     if (error) { toast('حصل خطأ أثناء الحذف', true); console.error(error); return; }
-    await loadOrders(true);
+    await reloadOrders();
   }
 
   async function deleteFiltered() {
     const list = state.filter === 'all' ? state.orders : state.orders.filter((o) => o.status === state.filter);
     if (list.length === 0) { toast('مفيش طلبات في الفلتر ده'); return; }
     if (!confirm(`هيتمسح ${list.length} طلب نهائيًا من قاعدة البيانات. متأكد؟`)) return;
-    const { error } = await sb.from('orders').delete().in('id', list.map((o) => o.id));
-    if (error) { toast('حصل خطأ أثناء الحذف', true); console.error(error); return; }
-    await loadOrders(true);
+    for (let i = 0; i < list.length; i += DELETE_BATCH) {
+      const { error } = await sb.from('orders').delete().in('id', list.slice(i, i + DELETE_BATCH).map((o) => o.id));
+      if (error) { toast('حصل خطأ أثناء الحذف', true); console.error(error); break; }
+    }
+    await reloadOrders();
   }
 
   // ---------- المنتجات والأسعار ----------
@@ -362,8 +351,12 @@
 
   // ---------- ربط الأحداث ----------
   function showTab(tab) {
-    document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === tab));
+    document.querySelectorAll('.tab').forEach((t) => {
+      t.classList.toggle('active', t.dataset.tab === tab);
+      t.setAttribute('aria-selected', String(t.dataset.tab === tab));
+    });
     document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === 'panel-' + tab));
+    if (tab === 'chats') inbox.markRead();
   }
 
   function bind() {
@@ -371,6 +364,12 @@
     $('logout-btn').addEventListener('click', logout);
     $('coupon-form').addEventListener('submit', addCoupon);
     $('delete-filtered').addEventListener('click', deleteFiltered);
+    $('more-orders').addEventListener('click', () => { state.ordersLimit += ORDERS_PAGE; reloadOrders(); });
+    ['pointerdown', 'keydown'].forEach((type) => document.addEventListener(type, () => { state.lastTouch = Date.now(); unlockAudio(); }, { passive: true }));
+    ['pointermove', 'scroll'].forEach((type) => document.addEventListener(type, () => { state.lastTouch = Date.now(); }, { passive: true }));
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && !$('dashboard').classList.contains('hidden')) { state.lastTouch = Date.now(); pulse(); }
+    });
 
     document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => showTab(t.dataset.tab)));
 
@@ -400,12 +399,12 @@
       switch (action) {
         case 'status': updateStatus(id, value); break;
         case 'delete': deleteOrder(id); break;
-        case 'send': sendAdminMessage(id); break;
+        case 'chat': showTab('chats'); inbox.openChat(id); break;
         case 'expand': {
           const row = $('exp-' + id);
           const opening = row.style.display === 'none';
           row.style.display = opening ? 'table-row' : 'none';
-          if (opening) { state.expanded.add(id); loadChat(id); } else { state.expanded.delete(id); }
+          if (opening) state.expanded.add(id); else state.expanded.delete(id);
           break;
         }
         case 'save-price': savePrice(id); break;
@@ -427,6 +426,7 @@
   }
 
   async function boot() {
+    inbox = window.createInbox({ sb, notify, openOrder, statusLabel: (s) => STATUS[safeStatus(s)] });
     bind();
     const { data } = await sb.auth.getSession();
     if (data.session) await showDashboard(data.session.user);

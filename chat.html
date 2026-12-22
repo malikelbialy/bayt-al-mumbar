@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>الشات | بيت الممبار</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#6B1E23">
+<link rel="icon" type="image/png" href="/assets/favicon.png">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Aref+Ruqaa:wght@400;700&family=Tajawal:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/site.css">
+<link rel="stylesheet" href="/css/chat.css">
+</head>
+<body class="chat-page">
+
+<header>
+  <a class="brand" href="/" aria-label="بيت الممبار — الرئيسية">
+    <img src="/assets/logo.png" alt="" width="46" height="46">
+    <div class="brand-text">
+      <p class="display">بيت الممبار</p>
+      <small>أكل بيتي مصري أصيل</small>
+    </div>
+  </a>
+  <nav class="site-nav" aria-label="أقسام الموقع">
+    <a class="nav-link" href="/"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#menu"/></svg><span>المنيو</span></a>
+    <a class="nav-link" href="/track"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#orders"/></svg><span>طلباتي</span><b class="nav-count" id="orders-badge" hidden></b></a>
+    <a class="nav-link" href="/chat" aria-current="page"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#chat"/></svg><span>الشات</span></a>
+    <a class="nav-link nav-cart" href="/#cart"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#cart"/></svg><span>السلة</span><b class="nav-count" id="cart-badge" hidden></b></a>
+  </nav>
+</header>
+
+<main class="chat-shell">
+  <div class="chat-head">
+    <a class="icon-btn chat-back" href="/" aria-label="رجوع للمنيو"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#back"/></svg></a>
+    <img src="/assets/logo.png" alt="" width="42" height="42">
+    <div class="chat-who">
+      <h1>بيت الممبار</h1>
+      <p id="presence" aria-live="polite">بنوصّلك بالمحل…</p>
+    </div>
+    <a class="icon-btn" href="tel:+966546268840" aria-label="اتصل بالمحل"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#phone"/></svg></a>
+  </div>
+
+  <div class="thread" id="thread" role="log" aria-label="رسايل الشات" tabindex="0"></div>
+
+  <div class="chat-foot">
+    <button type="button" class="jump" id="jump" hidden><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#down"/></svg><span>رسالة جديدة</span></button>
+    <p class="notice" id="notice" role="status" hidden></p>
+
+    <form class="intro" id="intro" novalidate hidden>
+      <h2 id="intro-title">نناديك بإيه؟</h2>
+      <div class="intro-fields">
+        <div>
+          <label for="i-name">الاسم</label>
+          <input type="text" id="i-name" maxlength="60" autocomplete="name" required>
+        </div>
+        <div>
+          <label for="i-phone">رقم الجوال (اختياري)</label>
+          <input type="tel" id="i-phone" inputmode="tel" autocomplete="tel" placeholder="05xxxxxxxx" dir="ltr" aria-describedby="i-phone-hint">
+        </div>
+      </div>
+      <p class="hint" id="i-phone-hint">الرقم عشان نكلمك عليه لو الرد في الشات اتأخر.</p>
+      <p class="field-error" id="intro-error" role="alert"></p>
+      <button type="submit" class="intro-submit" id="intro-submit">ابدأ الشات</button>
+    </form>
+
+    <form class="composer" id="composer" hidden>
+      <p class="about" id="about" hidden><span id="about-text"></span><button type="button" id="about-clear" aria-label="شيل رقم الطلب من الرسالة">✕</button></p>
+      <div class="composer-row">
+        <textarea id="message" rows="1" maxlength="1000" enterkeyhint="send" placeholder="اكتب رسالتك" aria-label="رسالتك"></textarea>
+        <button type="submit" class="send" id="send" aria-label="إرسال"><svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#send"/></svg></button>
+      </div>
+    </form>
+  </div>
+</main>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="/vendor/supabase.js"></script>
+<script src="/js/config.js"></script>
+<script src="/js/util.js"></script>
+<script src="/js/common.js"></script>
+<script src="/js/chat.js"></script>
+</body>
+</html>

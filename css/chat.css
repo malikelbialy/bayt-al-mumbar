@@ -1,0 +1,118 @@
+/* صفحة الشات: محادثة واحدة مع المحل، مستقلة عن الطلبات */
+.chat-page{display:flex;flex-direction:column;height:100vh;height:100dvh;padding-bottom:0;overflow:hidden;}
+.chat-shell{
+  flex:1;min-height:0;display:flex;flex-direction:column;
+  width:min(780px,100% - 32px);max-width:none;margin:18px auto;padding:0;
+  background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden;
+}
+
+/* رأس المحادثة */
+.chat-head{display:flex;align-items:center;gap:11px;padding:10px 14px;background:var(--maroon);color:var(--cream);}
+.chat-head img{border-radius:50%;border:2px solid var(--gold);}
+.chat-who{flex:1;min-width:0;}
+.chat-who h1{margin:0;font-size:20px;line-height:1.2;}
+.chat-who p{display:flex;align-items:center;gap:6px;margin:1px 0 0;font-size:12.5px;line-height:1.5;color:#f1dcc0;}
+.presence-dot{width:8px;height:8px;border-radius:50%;background:#8fd08a;flex-shrink:0;}
+.icon-btn{
+  display:grid;place-items:center;width:42px;height:42px;flex-shrink:0;border-radius:50%;
+  background:rgba(255,243,224,.13);color:var(--cream);
+}
+.icon-btn:hover{background:rgba(255,243,224,.24);}
+.chat-back{display:none;background:none;margin-inline-start:-8px;}
+
+/* الرسايل */
+.thread{
+  flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;
+  display:flex;flex-direction:column;padding:16px 14px 18px;
+  background:repeating-linear-gradient(135deg,rgba(107,30,35,.035) 0 2px,transparent 2px 22px),var(--bg);
+}
+.thread:focus-visible{outline-offset:-4px;}
+.identity{margin:0 auto 6px;text-align:center;font-size:12.5px;color:var(--muted);}
+.identity button{padding:4px 6px;border:0;background:none;color:var(--maroon);font:700 12.5px 'Tajawal',sans-serif;text-decoration:underline;text-underline-offset:3px;cursor:pointer;}
+.day{align-self:stretch;display:flex;align-items:center;gap:12px;margin:14px 0 8px;color:var(--muted);font-size:12.5px;}
+.day::before,.day::after{content:'';flex:1;border-top:1px dashed var(--line);}
+
+.msg{max-width:min(80%,520px);margin-top:3px;}
+.msg.lead{margin-top:11px;}
+.msg.mine{align-self:flex-end;}
+.msg.shop{align-self:flex-start;}
+.bubble{padding:8px 13px 6px;border-radius:16px;word-break:break-word;overflow-wrap:anywhere;font-size:15.5px;line-height:1.55;}
+.bubble p{margin:0;white-space:pre-wrap;}
+.bubble a{text-decoration:underline;text-underline-offset:3px;}
+.mine .bubble{background:var(--maroon);color:var(--cream);}
+.shop .bubble{background:#fff;border:1px solid var(--line);}
+.mine.lead .bubble{border-end-end-radius:16px;border-start-end-radius:4px;}
+.shop.lead .bubble{border-start-start-radius:4px;}
+.meta{display:flex;align-items:center;justify-content:flex-end;gap:5px;margin-top:1px;font-size:11.5px;opacity:.8;}
+.meta .icon{width:15px;height:15px;stroke-width:2;}
+.msg.read .meta .icon{color:#f3cf7f;}
+.ref{display:block;margin-bottom:4px;padding-inline-start:8px;border-inline-start:3px solid var(--gold);font-size:12.5px;opacity:.9;}
+.msg.failed .bubble{background:#f7dcd8;color:var(--danger);}
+.fail{margin:4px 2px 0;font-size:12.5px;color:var(--danger);text-align:end;}
+.fail button{padding:4px 6px;border:0;background:none;color:inherit;font:700 12.5px 'Tajawal',sans-serif;text-decoration:underline;text-underline-offset:3px;cursor:pointer;}
+@keyframes arrive{from{opacity:0;transform:translateY(8px);}}
+.msg.new{animation:arrive .22s ease-out;}
+
+/* أول مرة */
+.welcome{margin:auto;padding:12px 8px;max-width:420px;text-align:center;}
+.welcome h2{margin:0 0 6px;font-size:26px;color:var(--maroon);}
+.welcome p{margin:0;color:var(--muted);font-size:14.5px;line-height:1.7;}
+.starters{display:flex;flex-direction:column;gap:8px;margin-top:18px;}
+.starters button{
+  padding:11px 16px;border:1.5px solid var(--maroon);border-radius:22px;background:var(--surface);color:var(--maroon);
+  font:700 14px 'Tajawal',sans-serif;cursor:pointer;
+}
+.starters button:hover{background:rgba(107,30,35,.07);}
+
+/* الكتابة */
+.chat-foot{position:relative;border-top:1px solid var(--line);background:var(--surface);}
+.composer{padding:10px 12px calc(10px + env(safe-area-inset-bottom));}
+.composer-row{display:flex;align-items:flex-end;gap:9px;}
+.composer textarea{
+  flex:1;min-height:46px;max-height:140px;padding:11px 16px;border:1.5px solid var(--line);border-radius:23px;
+  background:#fff;color:var(--ink);font:400 16px/1.45 'Tajawal',sans-serif;resize:none;
+}
+.composer textarea:focus{outline:none;border-color:var(--maroon);}
+.send{display:grid;place-items:center;width:46px;height:46px;flex-shrink:0;border:0;border-radius:50%;background:var(--maroon);color:var(--cream);cursor:pointer;}
+.send:hover{background:var(--maroon-dark);}
+.send:disabled{background:#cbbfb0;color:#fff;cursor:default;}
+.about{
+  display:inline-flex;align-items:center;gap:6px;margin:0 4px 8px;padding-inline-start:10px;
+  border-inline-start:3px solid var(--gold);font-size:13px;color:var(--muted);
+}
+.about[hidden]{display:none;}
+.about button{width:30px;height:30px;border:0;border-radius:50%;background:none;color:var(--muted);font-size:13px;cursor:pointer;}
+.about button:hover{background:rgba(43,27,20,.07);}
+
+.intro{padding:16px 16px calc(16px + env(safe-area-inset-bottom));}
+.intro h2{margin:0;font-size:22px;color:var(--maroon);}
+.intro-fields{display:grid;grid-template-columns:1fr 1fr;gap:0 12px;}
+.intro input{min-height:46px;font-size:16px;}
+.intro input[type=tel]{text-align:end;}
+.hint{margin:7px 0 0;font-size:12.5px;color:var(--muted);}
+.intro-submit{
+  width:100%;min-height:48px;margin-top:4px;border:0;border-radius:10px;background:var(--maroon);color:var(--cream);
+  font:900 15.5px 'Tajawal',sans-serif;cursor:pointer;
+}
+.intro-submit:hover{background:var(--maroon-dark);}
+
+.notice{margin:0;padding:9px 14px;background:#f7ead0;color:#6b4700;font-size:13.5px;line-height:1.6;text-align:center;}
+.notice a{font-weight:700;text-decoration:underline;text-underline-offset:3px;}
+.jump{
+  position:absolute;bottom:calc(100% + 12px);left:50%;transform:translateX(-50%);z-index:2;
+  display:inline-flex;align-items:center;gap:6px;padding:8px 16px;border:0;border-radius:20px;
+  background:var(--ink);color:var(--cream);font:700 13px 'Tajawal',sans-serif;cursor:pointer;box-shadow:0 4px 14px rgba(43,27,20,.25);
+}
+.jump[hidden]{display:none;}
+.jump .icon{width:16px;height:16px;}
+
+@media (max-width:700px){
+  .chat-page>header{display:none;}
+  .chat-shell{position:fixed;inset:var(--view-top,0) 0 auto;width:100%;height:var(--view-h,100vh);margin:0;border:0;border-radius:0;}
+  .chat-head{padding-top:max(9px,env(safe-area-inset-top));}
+  .chat-back{display:grid;}
+  .thread{padding-inline:11px;}
+  .msg{max-width:84%;}
+  #toast{bottom:calc(86px + env(safe-area-inset-bottom));}
+}
+@media (max-width:420px){.intro-fields{grid-template-columns:1fr;}}

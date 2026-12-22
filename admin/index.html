@@ -36,8 +36,11 @@
     <div><span class="who" id="who"></span><button type="button" id="logout-btn">خروج</button></div>
   </header>
 
+  <p class="offline hidden" id="offline" role="alert">مفيش اتصال. الطلبات والرسايل الجديدة مش هتظهر لحد ما النت يرجع.</p>
+
   <div class="tabs" role="tablist">
     <button class="tab active" role="tab" data-tab="orders" type="button">الطلبات <span class="count hidden" id="pending-badge">0</span></button>
+    <button class="tab" role="tab" data-tab="chats" type="button">المحادثات <span class="count hidden" id="chats-badge">0</span></button>
     <button class="tab" role="tab" data-tab="products" type="button">المنتجات والأسعار</button>
     <button class="tab" role="tab" data-tab="coupons" type="button">الكوبونات</button>
   </div>
@@ -58,6 +61,29 @@
         <thead><tr><th>العميل</th><th>الجوال</th><th>النوع</th><th>الإجمالي</th><th>الحالة</th><th>التاريخ</th><th>إجراءات</th></tr></thead>
         <tbody id="orders-body"></tbody>
       </table>
+    </div>
+    <button type="button" class="btn ghost more hidden" id="more-orders">حمّل طلبات أقدم</button>
+  </section>
+
+  <section class="panel" id="panel-chats">
+    <div class="inbox" id="inbox">
+      <div class="inbox-side">
+        <div class="inbox-tools">
+          <input type="search" id="chat-search" placeholder="دوّر بالاسم أو الجوال" aria-label="بحث في المحادثات">
+          <label><input type="checkbox" id="chat-unread-only"> غير المقروء بس</label>
+        </div>
+        <div class="chat-list" id="chat-list"></div>
+      </div>
+      <p class="empty" id="thread-empty">اختار محادثة من القايمة عشان ترد عليها.</p>
+      <div class="inbox-thread" id="thread" hidden>
+        <div class="thread-head" id="thread-head"></div>
+        <div class="thread-body" id="thread-body" role="log" aria-label="رسايل المحادثة" tabindex="0"></div>
+        <div class="quick" id="quick"></div>
+        <form class="reply" id="reply">
+          <textarea id="reply-text" rows="1" maxlength="1000" placeholder="اكتب ردك" aria-label="ردك على العميل"></textarea>
+          <button type="submit" id="reply-send">إرسال</button>
+        </form>
+      </div>
     </div>
   </section>
 
@@ -94,6 +120,8 @@
 
 <script src="/vendor/supabase.js"></script>
 <script src="/js/config.js"></script>
+<script src="/js/util.js"></script>
+<script src="/admin/chats.js"></script>
 <script src="/admin/admin.js"></script>
 </body>
 </html>
