@@ -22,7 +22,7 @@ begin
   for r in
     select schemaname, tablename, policyname from pg_policies
     where schemaname = 'public'
-      and tablename in ('products','coupons','customers','orders','order_items','order_messages')
+      and tablename in ('products','coupons','customers','orders','order_items','order_messages','categories')
   loop
     execute format('drop policy %I on %I.%I', r.policyname, r.schemaname, r.tablename);
   end loop;
@@ -34,9 +34,10 @@ alter table public.customers      enable row level security;
 alter table public.orders         enable row level security;
 alter table public.order_items    enable row level security;
 alter table public.order_messages enable row level security;
+alter table public.categories     enable row level security;
 
 revoke all on public.products, public.coupons, public.customers,
-              public.orders, public.order_items, public.order_messages
+              public.orders, public.order_items, public.order_messages, public.categories
   from anon, authenticated;
 
 -- 3) المنيو: القراءة للكل، والتعديل للأدمن بس
@@ -44,9 +45,15 @@ grant select on public.products to anon, authenticated;
 create policy products_public_read on public.products
   for select to anon, authenticated using (true);
 
+grant select on public.categories to anon, authenticated;
+create policy categories_public_read on public.categories
+  for select to anon, authenticated using (true);
+create policy categories_admin_write on public.categories
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
 grant select, insert, update, delete on
   public.products, public.coupons, public.customers,
-  public.orders, public.order_items, public.order_messages
+  public.orders, public.order_items, public.order_messages, public.categories
   to authenticated;
 
 create policy products_admin_write on public.products

@@ -106,6 +106,58 @@
     });
     $('cat-nav').innerHTML = nav;
     $('menu-root').innerHTML = body;
+    setupMotion();
+  }
+
+  // ---------- حركة السكرول ----------
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let revealObserver = null;
+  let spyObserver = null;
+
+  function setupMotion() {
+    if (revealObserver) revealObserver.disconnect();
+    if (spyObserver) spyObserver.disconnect();
+
+    const targets = document.querySelectorAll('#menu-root .cat-header, #menu-root .card');
+    if (reduceMotion || !('IntersectionObserver' in window)) return;
+
+    revealObserver = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        entry.target.classList.add('in');
+        revealObserver.unobserve(entry.target);
+      });
+    }, { threshold: 0.12, rootMargin: '0px 0px -6% 0px' });
+
+    document.querySelectorAll('#menu-root .grid').forEach((grid) => {
+      [...grid.children].forEach((card, i) => card.style.setProperty('--d', Math.min(i % 4, 3) * 70 + 'ms'));
+    });
+    targets.forEach((el) => { el.classList.add('reveal'); revealObserver.observe(el); });
+
+    // تمييز القسم الحالي في الشريط أثناء السكرول
+    const pills = [...document.querySelectorAll('.cat-pill')];
+    spyObserver = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        const pill = pills.find((p) => p.dataset.cat === entry.target.id);
+        if (!pill) return;
+        pills.forEach((p) => p.classList.toggle('active', p === pill));
+        pill.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+      });
+    }, { rootMargin: '-160px 0px -65% 0px' });
+    document.querySelectorAll('.category-block').forEach((b) => spyObserver.observe(b));
+  }
+
+  function bindHeaderScroll() {
+    const header = document.querySelector('header');
+    const nav = $('cat-nav');
+    const sync = () => {
+      header.classList.toggle('scrolled', window.scrollY > 12);
+      nav.style.setProperty('--header-h', header.offsetHeight + 'px');
+    };
+    window.addEventListener('scroll', sync, { passive: true });
+    window.addEventListener('resize', sync);
+    sync();
   }
 
   function cardHtml(p) {
@@ -156,6 +208,10 @@
     input.value = '0';
     persistCart();
     renderCart();
+    const badge = $('cart-count');
+    badge.classList.remove('bump');
+    void badge.offsetWidth;
+    badge.classList.add('bump');
     toast('اتضاف للسلة ✓');
   }
 
@@ -468,6 +524,7 @@
   }
 
   bind();
+  bindHeaderScroll();
   renderCart();
   loadMenu();
   try {
