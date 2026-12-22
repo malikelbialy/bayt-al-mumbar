@@ -298,7 +298,7 @@ create extension if not exists pg_net with schema extensions;
 alter table public.orders add column if not exists phone_verified boolean;
 
 create table if not exists public.sms_quota (
-  id              boolean primary key default true check (id),
+  id              boolean primary key default true check (id),   -- صف واحد، وكل update عليه لازمه where id (Supabase بيرفض غير كده)
   codes_left      int     not null default 100 check (codes_left >= 0),
   key_ok          boolean not null default false,
   key_error       text,
@@ -401,6 +401,7 @@ begin
         codes_left = case when v_status = 200 and v_balance > 0 then least(codes_left, v_balance)
                           when v_status = 200 and v_balance <= 0 and key_ok then 0
                           else codes_left end
+      where id
       returning * into v_quota;
     end if;
   end if;
@@ -481,7 +482,7 @@ begin
   insert into public.phone_codes (token_hash, phone, code_hash, request_id)
   values (v_hash, v_phone, encode(sha256(convert_to(v_code || v_hash, 'UTF8')), 'hex'),
     public.authentica(jsonb_build_object('method', 'sms', 'phone', '+966' || right(v_phone, 9), 'otp', v_code)));
-  update public.sms_quota set codes_left = codes_left - 1, balance_request = public.authentica();
+  update public.sms_quota set codes_left = codes_left - 1, balance_request = public.authentica() where id;
   perform public.sms_refresh();                   -- لو ده كان آخر كود، المفتاح بيتمسح دلوقتي
   return jsonb_build_object('needed', true, 'wait', 60);
 end $$;
@@ -538,10 +539,10 @@ begin
   end if;
   delete from vault.secrets where name = 'authentica_key';
   if v_key = '' then
-    update public.sms_quota set key_ok = false, key_error = null, balance_request = null;
+    update public.sms_quota set key_ok = false, key_error = null, balance_request = null where id;
   else
     perform vault.create_secret(v_key, 'authentica_key');
-    update public.sms_quota set key_ok = false, key_error = null, balance_request = public.authentica();
+    update public.sms_quota set key_ok = false, key_error = null, balance_request = public.authentica() where id;
   end if;
 end $$;
 
