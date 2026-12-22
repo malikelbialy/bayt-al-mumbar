@@ -70,7 +70,7 @@
 .composer-row{display:flex;align-items:flex-end;gap:9px;}
 .composer textarea{
   flex:1;min-height:46px;max-height:140px;padding:11px 16px;border:1.5px solid var(--line);border-radius:23px;
-  background:#fff;color:var(--ink);font:400 16px/1.45 'Tajawal',sans-serif;resize:none;
+  background:#fff;color:var(--ink);font:400 16px/1.45 'Tajawal',sans-serif;resize:none;overflow-y:hidden;
 }
 .composer textarea:focus{outline:none;border-color:var(--maroon);}
 .send{display:grid;place-items:center;width:46px;height:46px;flex-shrink:0;border:0;border-radius:50%;background:var(--maroon);color:var(--cream);cursor:pointer;}

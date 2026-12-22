@@ -160,7 +160,7 @@
   .quick button{flex-shrink:0;padding:6px 12px;border:1px solid var(--line);border-radius:16px;background:#fff;color:var(--ink);font-size:13px;cursor:pointer;}
   .quick button:hover{border-color:var(--maroon);color:var(--maroon);}
   .reply{display:flex;align-items:flex-end;gap:8px;padding:10px 12px 12px;}
-  .reply textarea{flex:1;min-height:44px;max-height:130px;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:#fff;font:400 15px/1.45 'Tajawal',sans-serif;resize:none;}
+  .reply textarea{flex:1;min-height:44px;max-height:130px;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:#fff;font:400 15px/1.45 'Tajawal',sans-serif;resize:none;overflow-y:hidden;}
   .reply textarea:focus{outline:none;border-color:var(--maroon);}
   .reply button{min-height:44px;padding:0 20px;border:0;border-radius:10px;background:var(--maroon);color:#fff3e0;font-weight:900;font-size:14.5px;cursor:pointer;}
   .reply button:hover:not(:disabled){background:var(--maroon-dark);}

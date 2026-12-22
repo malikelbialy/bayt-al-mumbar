@@ -305,6 +305,7 @@
     const box = $('message');
     box.style.height = 'auto';
     box.style.height = `${box.scrollHeight + 3}px`;
+    box.style.overflowY = box.scrollHeight > box.clientHeight ? 'auto' : 'hidden';
     $('send').disabled = !box.value.trim();
   }
   function submitMessage(event) {

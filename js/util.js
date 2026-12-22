@@ -32,5 +32,36 @@ window.BAM_UTIL = (() => {
     toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
   }
 
+  // روابط الاتصال (tel:) مش بتعمل حاجة على الكمبيوتر، فبنعرض الرقم ومعاه نسخ وواتساب
+  function showNumber(raw) {
+    const digits = raw.replace(/\D/g, '').replace(/^0(?=5)/, '966');
+    const pretty = `+${digits.replace(/^(966)(\d{2})(\d{3})(\d{4})$/, '$1 $2 $3 $4')}`;
+    const box = document.createElement('dialog');
+    box.className = 'call-box';
+    box.innerHTML = `<p>اتصل من جوالك على</p><output dir="ltr">${esc(pretty)}</output>
+      <div><button type="button" class="copy">انسخ الرقم</button>
+      <a href="https://wa.me/${esc(digits)}" target="_blank" rel="noopener noreferrer">واتساب</a>
+      <button type="button" class="close">إغلاق</button></div>`;
+    box.addEventListener('click', async (e) => {
+      if (e.target === box || e.target.closest('.close, a')) { box.close(); return; }
+      const copy = e.target.closest('.copy');
+      if (!copy) return;
+      try { await navigator.clipboard.writeText(`+${digits}`); copy.textContent = 'اتنسخ ✓'; }
+      catch { getSelection().selectAllChildren(box.querySelector('output')); copy.textContent = 'اضغط Ctrl+C'; }
+    });
+    box.addEventListener('close', () => box.remove());
+    document.body.append(box);
+    box.showModal();
+  }
+  const isPhone = window.matchMedia('(pointer: coarse)').matches;
+  if (!isPhone && 'HTMLDialogElement' in window) {
+    document.addEventListener('click', (e) => {
+      const link = e.target.closest('a[href^="tel:"]');
+      if (!link) return;
+      e.preventDefault();
+      showNumber(link.getAttribute('href').slice(4));
+    });
+  }
+
   return { $, esc, money, shortId, icon, randomHex, uuid, formatTime, formatDay, formatDateTime, toast };
 })();
