@@ -23,7 +23,7 @@ begin
     select schemaname, tablename, policyname from pg_policies
     where schemaname = 'public'
       and tablename in ('products','coupons','customers','orders','order_items','order_messages','categories',
-                        'chats','chat_messages','shop_presence','rate_hits')
+                        'chats','chat_messages','shop_presence','rate_hits','pickup_point','order_photos')
   loop
     execute format('drop policy %I on %I.%I', r.policyname, r.schemaname, r.tablename);
   end loop;
@@ -243,17 +243,68 @@ begin
     limit 1;
 end $$;
 
--- 8) إنشاء الطلب: كل الحسابات على السيرفر (الأسعار من الجدول مش من المتصفح)
+-- 8) موقع الاستلام، ووصف وصور مكان التوصيل
+-- موقع الاستلام بيت، فمفيش زائر يقدر يقراه: بيطلع بس من get_my_orders لصاحب طلب استلام
+create table if not exists public.pickup_point (
+  id            boolean      primary key default true check (id),
+  lat           numeric(9,6) not null check (lat between -90 and 90),
+  lng           numeric(9,6) not null check (lng between -180 and 180),
+  details       text         not null default '' check (char_length(details) <= 300),
+  before_accept boolean      not null default false,   -- يظهر للعميل قبل ما المحل يقبل الطلب
+  updated_at    timestamptz  not null default now()
+);
+
+alter table public.orders add column if not exists address_details text;
+alter table public.orders add column if not exists client_id uuid;   -- رقم من جهاز العميل، يمنع تكرار الطلب لو النت قطع
+create unique index if not exists orders_client_id_key on public.orders (client_id) where client_id is not null;
+
+create table if not exists public.order_photos (
+  order_id   uuid        not null references public.orders (id) on delete cascade,
+  slot       smallint    not null check (slot between 1 and 3),
+  image      bytea       not null check (octet_length(image) <= 400000),
+  created_at timestamptz not null default now(),
+  primary key (order_id, slot)
+);
+alter table public.order_photos alter column image set storage external;   -- JPEG مضغوط أصلًا
+create index if not exists order_photos_created_idx on public.order_photos (created_at);
+
+alter table public.pickup_point enable row level security;
+alter table public.order_photos enable row level security;
+revoke all on public.pickup_point, public.order_photos from anon, authenticated;
+grant select, insert, update on public.pickup_point to authenticated;
+drop policy if exists pickup_point_admin on public.pickup_point;
+create policy pickup_point_admin on public.pickup_point
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
+-- الصور مالهاش أي صلاحية مباشرة: الأدمن بيشوفها من الدالة دي بس
+create or replace function public.admin_order_photos(p_order uuid)
+returns text[]
+language plpgsql stable security definer
+set search_path = public
+as $$
+begin
+  if not public.is_admin() then
+    raise exception 'not_admin' using errcode = '42501';
+  end if;
+  return coalesce((select array_agg(translate(encode(image, 'base64'), E'\n', '') order by slot)
+                     from public.order_photos where order_id = p_order), '{}');
+end $$;
+
+-- 9) إنشاء الطلب: كل الحسابات على السيرفر (الأسعار من الجدول مش من المتصفح)
 drop function if exists public.create_order(text, text, text, text, text, text, jsonb);
+drop function if exists public.create_order(text, text, text, text, text, text, jsonb, text);
 create or replace function public.create_order(
-  p_name    text,
-  p_phone   text,
-  p_type    text,
-  p_address text,
-  p_notes   text,
-  p_coupon  text,
-  p_items   jsonb,
-  p_chat    text default null   -- سر الشات بتاع الجهاز، عشان المحل يقدر يكلّم صاحب الطلب
+  p_name      text,
+  p_phone     text,
+  p_type      text,
+  p_address   text,
+  p_notes     text,
+  p_coupon    text,
+  p_items     jsonb,
+  p_chat      text   default null,   -- سر الشات بتاع الجهاز، عشان المحل يقدر يكلّم صاحب الطلب
+  p_details   text   default null,   -- وصف مكان التوصيل
+  p_photos    text[] default null,   -- صور المكان (JPEG بصيغة base64)
+  p_client_id uuid   default null    -- نفس الرقم مع إعادة المحاولة = نفس الطلب
 ) returns text
 language plpgsql security definer
 set search_path = public
@@ -275,7 +326,16 @@ declare
   v_cp       public.coupons%rowtype;
   v_recent   int;
   v_chat     uuid;
+  v_details  text;
+  v_image    bytea;
 begin
+  -- الطلب وصل قبل كده والرد ضاع في السكة: نرجّع نفس الطلب بدل ما يتكرر
+  if p_client_id is not null then
+    perform pg_advisory_xact_lock(hashtextextended(p_client_id::text, 0));
+    select id into v_order from public.orders where client_id = p_client_id;
+    if found then return v_order::text; end if;
+  end if;
+
   if char_length(v_name) < 2 or char_length(v_name) > 60 then
     raise exception 'invalid_name';
   end if;
@@ -301,6 +361,14 @@ begin
       raise exception 'outside_riyadh';
     end if;
     v_address := p_address;
+
+    v_details := btrim(coalesce(p_details, ''), E' \n\r\t');
+    if char_length(v_details) not between 10 and 400 then
+      raise exception 'invalid_details';
+    end if;
+    if coalesce(cardinality(p_photos), 0) not between 1 and 3 then
+      raise exception 'missing_photos';
+    end if;
   end if;
 
   if jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) not between 1 and 40 then
@@ -366,11 +434,11 @@ begin
 
   insert into public.orders
     (customer_name, customer_phone, customer_address, order_type, notes,
-     coupon_code, discount, subtotal, total, status, chat_id)
+     coupon_code, discount, subtotal, total, status, chat_id, address_details, client_id)
   values
     (v_name, v_phone, v_address, p_type, nullif(v_notes, ''),
      case when v_cp.id is not null then v_cp.code else null end,
-     v_discount, v_subtotal, v_subtotal - v_discount, 'pending', v_chat)
+     v_discount, v_subtotal, v_subtotal - v_discount, 'pending', v_chat, v_details, p_client_id)
   returning id into v_order;
 
   for v_item in select * from jsonb_array_elements(p_items) loop
@@ -382,14 +450,32 @@ begin
       (v_order, v_prod.id, v_prod.name, v_prod.unit, v_prod.price, v_qty, v_prod.price * v_qty);
   end loop;
 
+  if p_type = 'delivery' then
+    for v_slot in 1 .. cardinality(p_photos) loop
+      v_image := null;
+      if octet_length(p_photos[v_slot]) <= 540000 then
+        begin
+          v_image := decode(p_photos[v_slot], 'base64');
+        exception when others then
+          v_image := null;
+        end;
+      end if;
+      if v_image is null or octet_length(v_image) not between 1000 and 400000
+         or substring(v_image from 1 for 3) <> '\xffd8ff'::bytea then
+        raise exception 'bad_photo';
+      end if;
+      insert into public.order_photos (order_id, slot, image) values (v_order, v_slot, v_image);
+    end loop;
+  end if;
+
   return v_order::text;
 end $$;
 
--- 9) متابعة العميل لطلباته (رقم الطلب نفسه هو السر — UUID مش بيتخمّن)
+-- 10) متابعة العميل لطلباته (رقم الطلب نفسه هو السر — UUID مش بيتخمّن)
 drop function if exists public.get_my_orders(text[]);
 create function public.get_my_orders(p_ids text[])
 returns table (id text, status text, total numeric, discount numeric, order_type text,
-               created_at timestamptz, items jsonb)
+               created_at timestamptz, items jsonb, pickup jsonb)
 language sql stable security definer
 set search_path = public
 as $$
@@ -398,15 +484,20 @@ as $$
          coalesce((select jsonb_agg(jsonb_build_object(
                             'name', i.product_name, 'unit', i.unit,
                             'qty', i.quantity, 'subtotal', i.subtotal) order by i.product_name)
-                     from public.order_items i where i.order_id = o.id), '[]'::jsonb)
+                     from public.order_items i where i.order_id = o.id), '[]'::jsonb),
+         -- موقع الاستلام لصاحب طلب استلام شغال بس، وبيختفي أول ما الطلب يخلص أو يترفض
+         case when p.id and o.order_type = 'pickup'
+                   and (o.status = 'accepted' or (o.status = 'pending' and p.before_accept))
+              then jsonb_build_object('lat', p.lat, 'lng', p.lng, 'details', p.details) end
   from public.orders o
+  left join public.pickup_point p on true
   where o.id = any (array(
     select x::uuid from unnest(p_ids[1:30]) as x
     where x ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'))
   order by o.created_at desc;
 $$;
 
--- 10) الشات من ناحية العميل. السر (64 حرف عشوائي) محفوظ على جهازه، وهو اللي بيفتح محادثته بس
+-- 11) الشات من ناحية العميل. السر (64 حرف عشوائي) محفوظ على جهازه، وهو اللي بيفتح محادثته بس
 create or replace function public.chat_send(
   p_token     text,
   p_body      text,
@@ -526,7 +617,7 @@ as $$
                     where token_hash = public.chat_token_hash(p_token) and not blocked), 0);
 $$;
 
--- 11) نبض اللوحة: طلب صغير واحد كل كام ثانية يقول "في جديد ولا لأ" بدل تحميل كل الجداول
+-- 12) نبض اللوحة: طلب صغير واحد كل كام ثانية يقول "في جديد ولا لأ" بدل تحميل كل الجداول
 create or replace function public.admin_pulse(p_active boolean default false)
 returns jsonb
 language plpgsql security definer
@@ -539,6 +630,9 @@ begin
   if p_active then
     update public.shop_presence set last_active_at = now()
      where last_active_at < now() - interval '30 seconds';
+    if found then   -- صور بيوت العملاء مش بتفضل أكتر من 30 يوم
+      delete from public.order_photos where created_at < now() - interval '30 days';
+    end if;
   end if;
   return jsonb_build_object(
     'orders', (select md5(count(*)::text || coalesce(string_agg(o.id::text || o.status, ',' order by o.created_at desc, o.id), ''))
@@ -569,27 +663,29 @@ begin
    where id = p_chat;
 end $$;
 
--- 12) صلاحيات الدوال: المسموح للزوار بس هو اللي مكتوب هنا
+-- 13) صلاحيات الدوال: المسموح للزوار بس هو اللي مكتوب هنا
 revoke all on function
   public.client_network(), public.rate_limit(text, int, interval),
   public.chat_token_hash(text), public.chat_on_message(),
-  public.check_coupon(text), public.create_order(text, text, text, text, text, text, jsonb, text),
+  public.check_coupon(text), public.create_order(text, text, text, text, text, text, jsonb, text, text, text[], uuid),
   public.get_my_orders(text[]), public.chat_send(text, text, uuid, text, text, uuid),
   public.chat_sync(text, bigint, boolean), public.chat_unread(text), public.admin_pulse(boolean),
-  public.admin_read_chat(uuid, bigint)
+  public.admin_read_chat(uuid, bigint), public.admin_order_photos(uuid)
   from public, anon, authenticated;
 grant execute on function
-  public.check_coupon(text), public.create_order(text, text, text, text, text, text, jsonb, text),
+  public.check_coupon(text), public.create_order(text, text, text, text, text, text, jsonb, text, text, text[], uuid),
   public.get_my_orders(text[]), public.chat_send(text, text, uuid, text, text, uuid),
   public.chat_sync(text, bigint, boolean), public.chat_unread(text)
   to anon, authenticated;
-grant execute on function public.admin_pulse(boolean), public.admin_read_chat(uuid, bigint) to authenticated;
+grant execute on function
+  public.admin_pulse(boolean), public.admin_read_chat(uuid, bigint), public.admin_order_photos(uuid)
+  to authenticated;
 
--- 13) الشات القديم كان مربوط بكل طلب لوحده — اتلغى
+-- 14) الشات القديم كان مربوط بكل طلب لوحده — اتلغى
 drop function if exists public.get_order_messages(text);
 drop function if exists public.send_customer_message(text, text);
 
--- 14) خلّي حسابك أدمن (بعد ما تعمل المستخدم من Authentication → Users → Add user)
+-- 15) خلّي حسابك أدمن (بعد ما تعمل المستخدم من Authentication → Users → Add user)
 --    غيّر الإيميل لو لزم، وشغّل السطر ده:
 update auth.users
    set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"role":"admin"}'::jsonb

@@ -2,20 +2,23 @@
   'use strict';
 
   const {
-    KEYS, $, esc, money, shortId, isSaudiPhone, sb, rpc, store, keepStorage, customer,
+    KEYS, $, esc, money, shortId, uuid, isSaudiPhone, sb, rpc, store, keepStorage, customer,
     orderIds, chatToken, newChatToken, saveChatToken, toast, setBadge, fetchOrders, watchChatBadge
   } = window.BAM;
+  const address = window.BAM_ADDRESS;
 
-  // حدود تقريبية لمدينة الرياض (نفس القيم في الداتابيز)
-  const RIYADH = { minLat: 24.35, maxLat: 25.10, minLng: 46.35, maxLng: 47.15 };
   const MAX_QTY = 50;
   const MAX_SAVED_ORDERS = 30;
+  const ORDER_TIMEOUT_MS = 60000;         // الصور بتاخد وقت على نت الجوال
 
   const ERRORS = {
     invalid_name: 'اكتب اسمك (حرفين على الأقل)',
     invalid_phone: 'رقم الجوال لازم يكون رقم سعودي زي 05xxxxxxxx',
     invalid_location: 'حدد موقعك تاني من فضلك',
     outside_riyadh: 'التوصيل متاح داخل الرياض فقط — جرب "استلام من البيت"',
+    invalid_details: 'اكتب وصف المكان: الحي ورقم المبنى وعلامة تميّزه',
+    missing_photos: 'ضيف صورة واحدة على الأقل للمكان',
+    bad_photo: 'في صورة ما اتقبلتش. شيلها وصوّرها من جديد',
     invalid_items: 'السلة فيها مشكلة، حدّثها وجرب تاني',
     invalid_product: 'في صنف في سلتك بقى غير متاح أو سعره اتغير — افتح السلة وراجعها',
     invalid_qty: 'في كمية غير صحيحة في السلة',
@@ -30,8 +33,9 @@
     cart: new Map(),        // product id -> qty
     coupon: null,           // { code, discount_type, discount_value }
     orderType: 'delivery',
-    location: null,         // { lat, lng }
-    submitting: false
+    submitting: false,
+    token: null,            // سر الشات قبل أول طلب
+    attempt: null           // { print, id }
   };
 
   // ---------- أدوات ----------
@@ -252,6 +256,7 @@
       if (!$('f-name').value) $('f-name').value = saved.name || '';
       if (!$('f-phone').value) $('f-phone').value = saved.phone || '';
     }
+    address.restore();
     $('checkout-modal').classList.add('open');
     updateTotals();
   }
@@ -260,39 +265,9 @@
     state.orderType = type;
     $('ot-delivery').classList.toggle('active', type === 'delivery');
     $('ot-pickup').classList.toggle('active', type === 'pickup');
-    $('address-section').style.display = type === 'delivery' ? 'block' : 'none';
-    if (type === 'pickup') state.location = null;
-  }
-
-  function detectLocation() {
-    const status = $('location-status');
-    const btn = $('locate-btn');
-    status.className = '';
-    if (!navigator.geolocation) {
-      status.textContent = 'المتصفح ده مش بيدعم تحديد الموقع';
-      status.className = 'err';
-      return;
-    }
-    status.textContent = 'جاري تحديد موقعك...';
-    navigator.geolocation.getCurrentPosition((pos) => {
-      const { latitude: lat, longitude: lng } = pos.coords;
-      const inside = lat >= RIYADH.minLat && lat <= RIYADH.maxLat && lng >= RIYADH.minLng && lng <= RIYADH.maxLng;
-      if (!inside) {
-        state.location = null;
-        btn.classList.remove('located');
-        status.textContent = 'التوصيل متاح داخل الرياض بس حاليًا — جرب "استلام من البيت"';
-        status.className = 'err';
-        return;
-      }
-      state.location = { lat: +lat.toFixed(6), lng: +lng.toFixed(6) };
-      btn.classList.add('located');
-      status.textContent = '✅ تم تحديد موقعك بنجاح';
-      status.className = 'ok';
-    }, () => {
-      state.location = null;
-      status.textContent = 'تعذر تحديد الموقع، تأكد إنك مفعّل صلاحية الموقع من المتصفح';
-      status.className = 'err';
-    }, { enableHighAccuracy: true, timeout: 15000 });
+    $('address-section').hidden = type !== 'delivery';
+    $('pickup-note').hidden = type !== 'pickup';
+    $('submit-error').textContent = '';
   }
 
   async function applyCoupon() {
@@ -328,53 +303,66 @@
     if (inputId) $(inputId).focus();
   }
 
+  // نفس الطلب بالظبط بياخد نفس الرقم، فلو النت قطع والعميل ضغط تاني ما يتكررش
+  function attemptId(request) {
+    const print = JSON.stringify(request);
+    if (state.attempt?.print !== print) state.attempt = { print, id: uuid() };
+    return state.attempt.id;
+  }
+
   async function submitOrder(event) {
     event.preventDefault();
     if (state.submitting) return;
     showFormError('', null);
+    $('submit-error').textContent = '';
 
     const name = $('f-name').value.trim();
     const phone = $('f-phone').value.trim();
     if (name.length < 2) { showFormError(ERRORS.invalid_name, 'f-name'); return; }
     if (!isSaudiPhone(phone)) { showFormError(ERRORS.invalid_phone, 'f-phone'); return; }
-    if (state.orderType === 'delivery' && !state.location) { toast('اضغط "حدد موقعي تلقائيًا" الأول (التوصيل داخل الرياض فقط)', true); return; }
     const lines = cartLines();
     if (lines.length === 0) { toast('السلة فاضية', true); return; }
-
-    const address = state.orderType === 'pickup'
-      ? 'استلام من البيت'
-      : `https://www.google.com/maps?q=${state.location.lat},${state.location.lng}`;
+    const pickup = state.orderType === 'pickup';
+    const place = pickup ? null : address.check();
+    if (!pickup && !place) return;
 
     const btn = $('submit-order');
     state.submitting = true;
     btn.disabled = true;
     btn.textContent = 'جاري إرسال الطلب...';
 
-    const token = chatToken() || newChatToken();
-    const { data: orderId, error } = await rpc('create_order', {
+    state.token = chatToken() || state.token || newChatToken();
+    const request = {
       p_name: name,
       p_phone: phone,
       p_type: state.orderType,
-      p_address: address,
+      p_address: pickup ? 'استلام من البيت' : place.address,
       p_notes: $('f-notes').value.trim(),
       p_coupon: state.coupon ? state.coupon.code : '',
       p_items: lines.map((l) => ({ id: l.product.id, qty: l.qty })),
-      p_chat: token
-    });
+      p_chat: state.token,
+      p_details: pickup ? null : place.details,
+      p_photos: pickup ? null : place.photos
+    };
+    const { data: orderId, error, transient } = await rpc(
+      'create_order', { ...request, p_client_id: attemptId(request) }, ORDER_TIMEOUT_MS
+    );
 
     state.submitting = false;
     btn.disabled = false;
     btn.textContent = 'تأكيد الطلب';
 
-    if (error || !orderId) {
-      console.error(error);
-      toast(errorMessage(error), true);
+    if (error) {
+      $('submit-error').textContent = transient
+        ? 'النت قطع قبل ما نتأكد إن طلبك وصل. اضغط "تأكيد الطلب" تاني، ومش هيتكرر.' : errorMessage(error);
       return;
     }
 
     store.write(KEYS.customer, { name, phone });
     store.write(KEYS.orders, [orderId, ...orderIds()].slice(0, MAX_SAVED_ORDERS));
-    saveChatToken(token);
+    saveChatToken(state.token);
+    if (!pickup) address.remember();
+    state.attempt = null;
     keepStorage();
     state.cart.clear();
     state.coupon = null;
@@ -386,6 +374,7 @@
         <div class="success-seal">✓</div>
         <h2>تم استلام طلبك!</h2>
         <p>هنتواصل معاك على ${esc(phone)} لتأكيد الطلب.</p>
+        ${pickup ? '<p>موقع الاستلام هيظهر في «طلباتي» بعد ما نأكده.</p>' : ''}
         <p class="order-ref">رقم الطلب: ${esc(shortId(orderId))}</p>
         <a class="checkout-btn" href="/track#${esc(orderId)}">تابع طلبي</a>
         <button class="checkout-btn alt" type="button" id="done-btn">رجوع للمنيو</button>
@@ -418,7 +407,6 @@
     $('go-checkout').addEventListener('click', openCheckout);
     $('ot-delivery').addEventListener('click', () => setOrderType('delivery'));
     $('ot-pickup').addEventListener('click', () => setOrderType('pickup'));
-    $('locate-btn').addEventListener('click', detectLocation);
     $('coupon-btn').addEventListener('click', applyCoupon);
     $('checkout-form').addEventListener('submit', submitOrder);
   }
