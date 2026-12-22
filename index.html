@@ -155,6 +155,19 @@
       <button class="checkout-btn" id="submit-order" type="submit">تأكيد الطلب</button>
       <button class="checkout-btn" type="button" data-close style="background:var(--muted);margin-top:8px;">رجوع</button>
     </form>
+
+    <form id="code-form" novalidate hidden>
+      <p class="code-lead">بعتنا رسالة فيها 6 أرقام على <b dir="ltr" id="code-phone"></b>
+        <button type="button" class="link-btn" id="code-back">غيّر الرقم</button></p>
+      <label for="f-code">الكود</label>
+      <input type="text" class="code-input" id="f-code" inputmode="numeric" autocomplete="one-time-code" dir="ltr" aria-describedby="code-error code-hint">
+      <p class="field-error" id="code-error" role="alert"></p>
+      <button class="checkout-btn" id="code-submit" type="submit">أكّد الرقم وابعت الطلب</button>
+      <div id="code-extras">
+        <button class="checkout-btn alt" id="code-resend" type="button">ابعت كود جديد</button>
+        <p class="hint" id="code-hint">الرسالة بتيجي من شركة رسايل، فاسم المرسل مش هيكون «بيت الممبار». بنطلب الكود مرة واحدة بس، والطلبات الجاية من الجهاز ده من غيره. الكود ما وصلش؟ <a href="/chat">كلّمنا في الشات</a>.</p>
+      </div>
+    </form>
   </div>
 </div>
 
@@ -165,6 +178,7 @@
 <script src="/js/util.js"></script>
 <script src="/js/common.js"></script>
 <script src="/js/address.js"></script>
+<script src="/js/phone-code.js"></script>
 <script src="/js/store.js"></script>
 </body>
 </html>

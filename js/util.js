@@ -10,6 +10,9 @@ window.BAM_UTIL = (() => {
   const shortId = (id) => String(id).slice(0, 6);
   const icon = (name) => `<svg class="icon" aria-hidden="true"><use href="/assets/icons.svg#${name}"/></svg>`;
 
+  // كيبورد عربي أو أوردو: ٠٥٠ و۰۵۰ بيبقوا 050
+  const latinDigits = (text) => String(text).replace(/[٠-٩۰-۹]/g, (digit) => digit.charCodeAt(0) & 15);
+
   const randomHex = (bytes) => (
     [...crypto.getRandomValues(new Uint8Array(bytes))].map((b) => b.toString(16).padStart(2, '0')).join('')
   );
@@ -63,5 +66,5 @@ window.BAM_UTIL = (() => {
     });
   }
 
-  return { $, esc, money, shortId, icon, randomHex, uuid, formatTime, formatDay, formatDateTime, toast };
+  return { $, esc, money, shortId, icon, latinDigits, randomHex, uuid, formatTime, formatDay, formatDateTime, toast };
 })();

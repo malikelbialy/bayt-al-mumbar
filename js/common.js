@@ -3,7 +3,7 @@ window.BAM = (() => {
   'use strict';
 
   const util = window.BAM_UTIL;
-  const { $, esc, randomHex, toast } = util;
+  const { $, esc, latinDigits, randomHex, toast } = util;
   const { SUPABASE_URL, SUPABASE_ANON_KEY } = window.BAM_CONFIG;
   const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     auth: { persistSession: false, autoRefreshToken: false }
@@ -23,7 +23,7 @@ window.BAM = (() => {
     outbox: 'bam_chat_outbox'   // رسايل لسه ما وصلتش
   };
 
-  const isSaudiPhone = (value) => SAUDI_PHONE.test(String(value).replace(/\D/g, ''));
+  const isSaudiPhone = (value) => SAUDI_PHONE.test(latinDigits(value).replace(/\D/g, ''));
 
   // بيانات العميل على جهازه: بتفضل بعد قفل المتصفح. لو التخزين ممنوع، بتعيش لحد ما الصفحة تتقفل
   const memory = new Map();
